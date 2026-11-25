@@ -46,6 +46,7 @@ program unit_tester
     use test_dipole_solve, only : collect_dipole_solve
     use test_dipole_bodies, only : collect_dipole_bodies
     use test_dipole_multi, only : collect_dipole_multi
+    use test_fs_panels, only : collect_fs_panels
 
     implicit none
     integer :: stat, is
@@ -102,7 +103,8 @@ program unit_tester
         new_testsuite("dipole_input", collect_dipole_input), &
         new_testsuite("dipole_solve", collect_dipole_solve), &
         new_testsuite("dipole_bodies", collect_dipole_bodies), &
-        new_testsuite("dipole_multi", collect_dipole_multi) &
+        new_testsuite("dipole_multi", collect_dipole_multi), &
+        new_testsuite("fs_panels", collect_fs_panels) &
     ]
 
     stat = 0

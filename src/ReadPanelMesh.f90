@@ -27,7 +27,8 @@ MODULE ReadPanelMesh
    USE Inerfs_mod
    USE NormalProcess
    USE DipolePanel_mod
-   
+   USE FreeSurfacePanels, ONLY: FS_SET,FS_IS,FS_N
+
    IMPLICIT NONE
 
       ! ..... Public Subroutines ...................................................................................................
@@ -183,7 +184,12 @@ CONTAINS
 !
       CALL CalPanelCentre( XYZ, NTND, NELEM, NCN, NCON, XYZ_P)
 
+      CALL FS_SET(NTND,NELEM)                                                         ! hull panels in z = 0
       IEL=FIRST_PANEL_ON_Z0(XYZ_P(:,3),NELEM)
+      IF (IEL.GT.0.AND.FS_N.GT.0) THEN
+       IEL=FIRST_NON_FS_ON_Z0(XYZ_P(:,3),NELEM)
+       IF (IEL.EQ.0) PRINT *,' Free-surface panels (hull panels in z = 0):',FS_N
+      ENDIF
       IF (IEL.GT.0) THEN
          PRINT *,' Error: hull panel',IEL,' has its centroid on the free surface, z = 0.'
          PRINT *,' The image term of the Green function is singular at it. Keep hull panels below z = 0,'
@@ -521,6 +527,25 @@ CONTAINS
 
       RETURN
       END SUBROUTINE DIPOLE_RELEASE
+
+!=======================================================================
+!FUNCTION FIRST_NON_FS_ON_Z0
+!   !   As FIRST_PANEL_ON_Z0, skipping the free-surface panels (all nodes in z = 0): the first other panel with its
+!   !   centroid on z = 0, or 0.
+      INTEGER FUNCTION FIRST_NON_FS_ON_Z0(ZC,N)
+      INTEGER,INTENT(IN):: N
+      REAL*8,INTENT(IN):: ZC(:)
+      REAL*8,ALLOCATABLE:: Z(:)
+      INTEGER:: I
+      ALLOCATE(Z(N))
+      DO I=1,N
+       Z(I)=ZC(I)
+       IF (FS_IS(I)) Z(I)=-1.D0
+      ENDDO
+      FIRST_NON_FS_ON_Z0=FIRST_PANEL_ON_Z0(Z,N)
+      DEALLOCATE(Z)
+      END FUNCTION FIRST_NON_FS_ON_Z0
+
       
 !-------------------------------------------------------------------------------
     END MODULE ReadPanelMesh

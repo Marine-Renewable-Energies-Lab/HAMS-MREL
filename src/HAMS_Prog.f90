@@ -91,6 +91,7 @@ program HAMS_MREL
     use DipoleAssb
     use DipolePanelMulti_mod, only: DNELEM_TOTAL, DIPOLE_MULTI_INIT, DIPOLE_MULTI_RELEASE
     use DipoleMulti
+    use FreeSurfacePanels, only: FS_N, FS_CHECK_OPTIONS
     use HAMS_mod
     use SecondOrderTypes
     use SecondOrderInput
@@ -307,6 +308,14 @@ program HAMS_MREL
         IF (.NOT.success) THEN
             PRINT*, TRIM(so_msg)
             STOP 1
+        ENDIF
+        IF (FS_N.GT.0) THEN
+            ! Free-surface panels (hull panels in z = 0, FreeSurfacePanels): their v1 limits
+            CALL FS_CHECK_OPTIONS(H,NBODY,NSYS,ISOLV,IRSP,DNELEM,SYBO,NFP,so_opts%active,success,so_msg)
+            IF (.NOT.success) THEN
+                PRINT*, TRIM(so_msg)
+                STOP 1
+            ENDIF
         ENDIF
         IF (DNELEM.GT.0) THEN
             ! Dipole panels (docs/developer_documentation.md): the unknowns are the hull potentials and the

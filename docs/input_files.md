@@ -229,6 +229,14 @@ At a free edge μ goes to zero like the square root of the distance to the edge 
 
 [Example 9](../examples/example9_single_body_dipole_heave_plate/Input/HullMesh.pnl) is a column with a heave-plate annulus in this layout.
 
+### Free-surface panels (optional, single body)
+
+Hull panels may lie in the free surface z = 0, as a massless disk on the internal free surface of an oscillating water column (OWC), moving in a [generalized mode](#gen_mod-optional) of its own. This is the conventional-panel method of the WAMIT User Manual (Sec. 15.7) for such a "lid". A hull panel is a free-surface panel when all its nodes have z = 0 and its normal points up (+z), out of the fluid below it. A panel in z = 0 with its normal down, such as the top of a closed body, still stops the run, as any hull panel with its centroid on z = 0.
+
+For an OWC: the hull panels are the wetted surface of the structure; the free-surface panels cover the water surface inside the column; `gen_mod_1_3.txt` gives 0 on the hull panels and 1 on the free-surface panels (the disk heaving alone); `Hydrostatic.in` gives the disk mode no mass and the restoring ρ g S of its water surface S. The `A33` written is then the total mass of the water column in that mode (column plus added mass).
+
+The run stops at input unless the water is deep (`Waterdepth` < 0), there is one body, no symmetry, `ISOLV = 1`, `If_remove_irr_freq = 0`, no dipole panels, `0_inf_frequency_limits = 0`, no field points and no active `SecondOrder.in`. See the [developer documentation](developer_documentation.md#free-surface-panels) for the method.
+
 ## CSMesh.pnl (only with `cs_shape = file`)
 
 With the control-surface mean drift and `cs_shape = file`, the control surface C of body `b` is read from `CSMesh_{b}.pnl` in the input directory. There is one file per body, numbered `1 … numberofbodies` without leading zeros, also for a single body (`CSMesh_1.pnl`). If a file is missing, the run stops with `cs_shape = file needs CSMesh_<b>.pnl in the input directory.`
@@ -275,7 +283,7 @@ The node coordinates of the waterplane mesh are stored in `iXYZ_LOCAL_MULTI(body
 With `IRSP = 1`, the waterplane mesh (the "lid") only supplies extra collocation points. HAMS-MREL places one point at each lid panel centroid and adds one equation there: Green's identity for a point inside the body, which has no free term. The hull potentials remain the only unknowns, and the hull and lid equations are solved together by least squares (`AssbMatx_irr.f90`, `AssbMatx_irrMulti.f90`). The lid panels are never sources. Their normals, areas and sizes are not used, so only the centroids matter. The rules are:
 
 - **All nodes on z = 0 exactly.** The reader stops on any lid node with |z| > 1e-10 (`ReadWTPLMesh`, `ReadWTPLMeshMulti`).
-- **Lid panels go only in `WaterPlaneMesh[_i].pnl`, never in `HullMesh[_i].pnl`.** A hull panel on z = 0 is a source panel in the free surface, and `CalNormals` stops on it.
+- **Lid panels go only in `WaterPlaneMesh[_i].pnl`, never in `HullMesh[_i].pnl`.** A hull panel on z = 0 is a source panel in the free surface: `CalNormals` stops on it, unless its normal points up, which makes it a [free-surface panel](#free-surface-panels-optional-single-body) (not supported with the lid).
 - **Cover the whole interior waterplane** of each body that cuts the free surface. The lid edge should follow the hull waterline; using the hull waterline nodes as the outer lid nodes is the simplest way to do that.
 - **Keep the outer centroids away from the hull wall.** The distance from each lid centroid to the wall should be at least about 0.3 to 0.5 times the height of the hull's waterline panel row. Near-field terms of the Green function are partly evaluated at one point per source panel, and that is poor when a lid point lies much closer to a hull panel than the panel is large. A ring of lid panels built on the hull waterline nodes, with a ring width about equal to the waterline row height, puts its centroids at about half that height from the wall.
 - **Normals pointing up (+z)** are the convention used in the examples. The solver does not use the lid normals.

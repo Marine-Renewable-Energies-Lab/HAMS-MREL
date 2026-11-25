@@ -33,6 +33,7 @@ MODULE CalGreenFunc
    USE INFG3D_Open
    USE FinGreen3D_Open
    USE Potentials_mod
+   USE FreeSurfacePanels, ONLY: FS_IS,FS_SOURCE
    USE omp_lib
    IMPLICIT NONE
 
@@ -90,6 +91,15 @@ CONTAINS
           ZP=         XYZ_P(IEL,3)
          ENDIF
 
+         IF (FS_IS(JEL)) THEN                                     ! free-surface source panel (FreeSurfacePanels)
+
+          XFV(1)=XP
+          XFV(2)=YP
+          XFV(3)=ZP
+          CALL FS_SOURCE(IS,IEL,JEL,XFV,V,FLAG,SIJ,DIJ,GRN)
+
+         ELSE
+
          IF (NCN(JEL).EQ.3) THEN
 
           CALL SGLINTBD_TRI(IS,IEL,JEL,SIJ,DIJ,1)
@@ -114,6 +124,8 @@ CONTAINS
           XQV(2)=YQ
           XQV(3)=ZQ
           CALL IMAGE_TERM_EXACT(XFV,XQV,V,JEL,1,GRN,SIJ,DIJ)
+         ENDIF
+
          ENDIF
 
          RKBN(IEL,JEL,IS,1)=SIJ

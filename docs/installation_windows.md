@@ -73,7 +73,7 @@ ifort /Qmkl /O3 /heap-arrays0 /exe:HAMS_MREL.exe ^
   WavDynMods.f90 WavDynSubs.f90 SecondOrderTypes.f90 ^
   SecondOrderInput.f90 FirstOrderState.f90 SurfaceGeometry.f90 SharpEdge.f90 ^
   PatclVelct.f90 FinGrnExtSubs.f90 InfGreen_Appr.f90 FastK01.f90 FinGreen3D.f90 InputFiles.f90 ^
-  SingularIntgr.f90 SingularIntgrMulti.f90 DipoleIntgr.f90 CalGreenFunc.f90 ^
+  SingularIntgr.f90 SingularIntgrMulti.f90 DipoleIntgr.f90 FreeSurfacePanels.f90 CalGreenFunc.f90 ^
   CalGreenFuncMulti.f90 BodyIntgr_irr.f90 BodyIntgr.f90 BodyIntgr_irrMulti.f90 ^
   BodyIntgrMulti.f90 HMatrix.f90 IterativeSolvers.f90 AssbMatx_irr.f90 ^
   AssbMatx.f90 AssbMatx_irrMulti.f90 AssbMatxMulti.f90 DipoleAssb.f90 ^
@@ -133,7 +133,7 @@ gfortran -O3 -fopenmp -fno-stack-arrays -ffree-line-length-none -o HAMS_MREL.exe
   WavDynMods.f90 WavDynSubs.f90 SecondOrderTypes.f90 ^
   SecondOrderInput.f90 FirstOrderState.f90 SurfaceGeometry.f90 SharpEdge.f90 ^
   PatclVelct.f90 FinGrnExtSubs.f90 InfGreen_Appr.f90 FastK01.f90 FinGreen3D.f90 InputFiles.f90 ^
-  SingularIntgr.f90 SingularIntgrMulti.f90 DipoleIntgr.f90 CalGreenFunc.f90 ^
+  SingularIntgr.f90 SingularIntgrMulti.f90 DipoleIntgr.f90 FreeSurfacePanels.f90 CalGreenFunc.f90 ^
   CalGreenFuncMulti.f90 BodyIntgr_irr.f90 BodyIntgr.f90 BodyIntgr_irrMulti.f90 ^
   BodyIntgrMulti.f90 HMatrix.f90 IterativeSolvers.f90 AssbMatx_irr.f90 ^
   AssbMatx.f90 AssbMatx_irrMulti.f90 AssbMatxMulti.f90 DipoleAssb.f90 ^
