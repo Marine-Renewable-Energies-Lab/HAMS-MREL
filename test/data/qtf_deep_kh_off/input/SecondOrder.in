@@ -13,3 +13,4 @@ qtf_fs_modes = 8
 qtf_fs_evanescent = 8
 cs_panel_size = 5.0
 field_deep_kh = 0
+velocity_method = differencing

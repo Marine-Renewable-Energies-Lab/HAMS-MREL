@@ -29,6 +29,7 @@ MODULE SecondOrderInput
 
    PUBLIC :: read_second_order_options
    PUBLIC :: validate_second_order
+   PUBLIC :: resolve_velocity_default
 
 CONTAINS
 
@@ -360,6 +361,31 @@ CONTAINS
       END IF
    END SUBROUTINE choose
 
+   ! The default velocity_method is source. It cannot be used with IRSP = 1, and with ISOLV = 2 its dense source operator would
+   ! undo the memory saving of the iterative solver. When the key is not given and one of those is set, differencing is used
+   ! instead and note says so; an explicit source is kept (validate_second_order stops it with IRSP = 1). The note is given
+   ! only where the hull velocity is used (near, control or a QTF).
+   SUBROUTINE resolve_velocity_default(opts, isolv, irsp, note)
+      TYPE(so_options), INTENT(INOUT) :: opts
+      INTEGER,          INTENT(IN)    :: isolv, irsp
+      CHARACTER(LEN=*), INTENT(OUT)   :: note
+
+      note = ''
+      IF (opts%velocity_method /= 0) RETURN
+      opts%velocity_method = 2
+      IF (isolv == 2 .OR. irsp == 1) THEN
+         opts%velocity_method = 1
+         IF (opts%do_near .OR. opts%do_control .OR. opts%qtf > 0) THEN
+            IF (irsp == 1) THEN
+               note = 'velocity_method = differencing (the default source cannot be used with IRSP=1).'
+            ELSE
+               note = 'velocity_method = differencing (the default with ISOLV=2; give velocity_method = source'// &
+                      ' for the dense source solve).'
+            END IF
+         END IF
+      END IF
+   END SUBROUTINE resolve_velocity_default
+
    ! Checks the options against the first-order set-up. Depths above 500 m are rejected because the incident
    ! wave velocity routines VINP and DINP in PatclVelct.f90 treat them differently, and first-order results
    ! must stay unchanged.
@@ -382,8 +408,8 @@ CONTAINS
          msg = 'Mean drift does not support a water depth above 500 m. Set H<0 in ControlFile.in for infinite depth.'
       ELSE IF (opts%do_near .AND. has_gen_modes) THEN
          msg = 'The near-field drift method does not support generalized modes (gen_mod files). Use far only.'
-      ELSE IF (opts%velocity_method == 2 .AND. isolv == 2) THEN
-         msg = 'velocity_method = source needs the direct solver (ISOLV=1) in ControlFile.in.'
+      ! velocity_method = source builds and factorises its own dense source operator, so it does not depend on the first-order
+      ! solver and is allowed with GMRES (ISOLV = 2) when given; left out, resolve_velocity_default picks differencing there
       ELSE IF (opts%velocity_method == 2 .AND. irsp == 1) THEN
          msg = 'velocity_method = source cannot be used with irregular frequency removal (IRSP=1) in ControlFile.in.'
       ELSE IF (opts%do_control .AND. has_gen_modes) THEN

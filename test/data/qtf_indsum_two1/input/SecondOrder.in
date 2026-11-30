@@ -12,3 +12,4 @@ qtf_direct = 0
 qtf_fs_radius = 25.0
 qtf_fs_panel = 3.0
 qtf_fs_modes = 24
+velocity_method = differencing

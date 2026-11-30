@@ -5,3 +5,5 @@ motion_state = free
 qtf = 1
 qtf_terms = body
 write_terms = 1
+! The examples were made with differencing, the default before source
+velocity_method = differencing

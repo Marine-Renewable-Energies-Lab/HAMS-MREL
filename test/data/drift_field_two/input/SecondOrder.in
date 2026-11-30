@@ -4,3 +4,4 @@ drift_methods = near
 motion_state = free
 write_terms = 1
 waterline_method = field
+velocity_method = differencing

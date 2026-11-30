@@ -40,7 +40,9 @@ MODULE SecondOrderTypes
       LOGICAL :: active = .FALSE.
       INTEGER :: mean_drift = 0          ! 0 off, 1 unidirectional, 2 all heading pairs
       LOGICAL :: do_far = .FALSE., do_near = .FALSE.
-      INTEGER :: velocity_method = 1     ! 1 differencing, 2 source
+      ! 1 differencing, 2 source, 0 not given: resolve_velocity_default (HAMS_Prog) makes it source, or differencing with
+      ! ISOLV = 2 or IRSP = 1, which source cannot use. Unresolved, 0 acts as differencing.
+      INTEGER :: velocity_method = 0
       INTEGER :: waterline_method = 1    ! 1 extrapolate, 2 field
       ! 1 fixed: second-order moments about the space-fixed XR (WAMIT i = 4..6); 2 moving: about XR moving with the body
       ! (WAMIT i = -4..-6, Nemoh, HydroStar). NearFieldDrift module header. QTF_Motion uses moving whatever it is.

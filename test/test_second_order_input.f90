@@ -3,7 +3,7 @@ module test_second_order_input
   use testdrive, only : new_unittest, unittest_type, error_type, check
   use IO, only : CreateDirectory
   use SecondOrderTypes, only : so_options, QTF_TERMS_QUADRATIC, QTF_TERMS_BODY, QTF_TERMS_FULL, QTF_B2_BODY, QTF_B2_CONTROL
-  use SecondOrderInput, only : read_second_order_options, validate_second_order
+  use SecondOrderInput, only : read_second_order_options, validate_second_order, resolve_velocity_default
   implicit none
   private
 
@@ -19,6 +19,7 @@ subroutine collect_second_order_input(testsuite)
   testsuite = [ &
     new_unittest("absent_file_inactive", test_absent_file), &
     new_unittest("defaults_applied", test_defaults), &
+    new_unittest("velocity_default_resolved", test_velocity_default), &
     new_unittest("all_keys_parsed", test_all_keys), &
     new_unittest("unknown_key_rejected", test_unknown_key), &
     new_unittest("bad_value_rejected", test_bad_value), &
@@ -100,11 +101,67 @@ subroutine test_defaults(error)
   if (allocated(error)) return
   call check(error, opts%n_azimuth, 360, "n_azimuth default")
   if (allocated(error)) return
-  call check(error, opts%velocity_method, 1, "velocity_method default")
+  call check(error, opts%velocity_method, 0, "velocity_method not given")
   if (allocated(error)) return
   call check(error, opts%do_far .and. .not. opts%do_near, "drift_methods default is far field")
   call remove_directory(root)
 end subroutine test_defaults
+
+!> velocity_method not given: source, or differencing with ISOLV = 2 or IRSP = 1 (with a note where the hull velocity is
+!> used); a given value is kept: an explicit source with IRSP = 1 still stops in validate_second_order, with ISOLV = 2 it runs.
+subroutine test_velocity_default(error)
+  type(error_type), allocatable, intent(out) :: error
+  type(so_options) :: base, o
+  character(len=200) :: note
+  logical :: ok
+  character(len=200) :: msg
+
+  base%active = .true.; base%mean_drift = 1; base%do_far = .true.; base%do_near = .true.
+  o = base
+  call resolve_velocity_default(o, 1, 0, note)
+  call check(error, o%velocity_method, 2, "default with ISOLV=1, IRSP=0")
+  if (allocated(error)) return
+  call check(error, len_trim(note) == 0, "unexpected note: "//trim(note))
+  if (allocated(error)) return
+  o = base
+  call resolve_velocity_default(o, 1, 1, note)
+  call check(error, o%velocity_method, 1, "default with IRSP=1")
+  if (allocated(error)) return
+  call check(error, index(note, "IRSP=1") > 0, "IRSP note: "//trim(note))
+  if (allocated(error)) return
+  call validate_second_order(o, 1, -1d0, 1, 1, .false., ok, msg)
+  call check(error, ok, "resolved default rejected with IRSP=1: "//trim(msg))
+  if (allocated(error)) return
+  o = base
+  call resolve_velocity_default(o, 2, 0, note)
+  call check(error, o%velocity_method, 1, "default with ISOLV=2")
+  if (allocated(error)) return
+  call check(error, index(note, "ISOLV=2") > 0, "ISOLV note: "//trim(note))
+  if (allocated(error)) return
+  o = base; o%do_near = .false.
+  call resolve_velocity_default(o, 1, 1, note)
+  call check(error, len_trim(note) == 0, "note on a far-only run: "//trim(note))
+  if (allocated(error)) return
+  o = base; o%velocity_method = 2
+  call resolve_velocity_default(o, 1, 1, note)
+  call check(error, o%velocity_method, 2, "explicit source changed")
+  if (allocated(error)) return
+  call validate_second_order(o, 1, -1d0, 1, 1, .false., ok, msg)
+  call check(error, .not. ok, "explicit source accepted with IRSP=1")
+  if (allocated(error)) return
+  o = base; o%velocity_method = 2
+  call resolve_velocity_default(o, 2, 0, note)
+  call check(error, o%velocity_method, 2, "explicit source changed with ISOLV=2")
+  if (allocated(error)) return
+  call check(error, len_trim(note) == 0, "note for an explicit source: "//trim(note))
+  if (allocated(error)) return
+  call validate_second_order(o, 1, -1d0, 2, 0, .false., ok, msg)
+  call check(error, ok, "explicit source rejected with ISOLV=2: "//trim(msg))
+  if (allocated(error)) return
+  o = base; o%velocity_method = 1
+  call resolve_velocity_default(o, 1, 0, note)
+  call check(error, o%velocity_method, 1, "explicit differencing changed")
+end subroutine test_velocity_default
 
 subroutine test_all_keys(error)
   type(error_type), allocatable, intent(out) :: error
@@ -270,9 +327,7 @@ subroutine test_validate_rejects(error)
   if (allocated(error)) return
 
   call validate_second_order(src, 1, -1d0, 2, 0, .false., ok, msg)
-  call check(error, .not. ok, "source velocity with GMRES accepted")
-  if (allocated(error)) return
-  call check(error, index(msg, "ISOLV") > 0, "isolv message: "//trim(msg))
+  call check(error, ok, "source velocity with GMRES rejected: "//trim(msg))
   if (allocated(error)) return
 
   call validate_second_order(src, 1, -1d0, 1, 1, .false., ok, msg)

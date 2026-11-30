@@ -3,3 +3,4 @@ drift_methods = far near control
 motion_state = free
 write_terms = 0
 mean_drift = 2
+velocity_method = differencing

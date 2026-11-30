@@ -12,3 +12,4 @@ cs_velocity = source
 qtf_edge_weights = off
 qtf_fs_radius = 10.0
 qtf_max_dw = 0.2
+velocity_method = differencing

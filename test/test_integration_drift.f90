@@ -320,6 +320,9 @@ module test_integration_drift
     ! The GMRES solve against the LU solve in T+_pot (indirect_sum_isolv_factored): GMRES stops at ITER_TOL = 1e-4 (relative,
     ! test_integration_gmres), so the radiation solutions differ at that level; 6.886e-4 measured, here 1.45 x
     real(8), parameter :: indsum_gmres_limit = 1d-3
+    ! source_gmres_agrees, for the same reason (ITER_TOL = 1e-4): the near field takes the panel potential point by point, so
+    ! the difference shows more than in far-field (2.3e-5); 3.19e-4 measured, here 3.1 x
+    real(8), parameter :: source_gmres_limit = 1d-3
     integer, parameter :: directsum_half_rows = 108
     ! The sums of qtf_directsum_round that are kept are below the estimate of the lowest irregular frequency, 1.538 rad/s
     real(8), parameter :: sum_cutoff_bound = 1.54d0
@@ -396,6 +399,7 @@ contains
             new_unittest("run_drift_field_irsp_ref", run_drift_field_irsp_ref), &
             new_unittest("run_drift_field_two", run_drift_field_two), &
             new_unittest("run_drift_source_cyl", run_drift_source_cyl), &
+            new_unittest("run_drift_source_cyl_gmres", run_drift_source_cyl_gmres), &
             new_unittest("run_drift_source_cyl_half", run_drift_source_cyl_half), &
             new_unittest("run_drift_source_cyl_fixed", run_drift_source_cyl_fixed), &
             new_unittest("run_drift_source_round", run_drift_source_round), &
@@ -479,6 +483,7 @@ contains
             new_unittest("source_symmetry", source_symmetry), &
             new_unittest("source_leaves_far_field", source_leaves_far_field), &
             new_unittest("source_sharp_recorded", source_sharp_recorded), &
+            new_unittest("source_gmres_agrees", source_gmres_agrees), &
             new_unittest("control_runs", control_runs), &
             new_unittest("control_skips_limits", control_skips_limits), &
             new_unittest("control_far_sharp", control_far_sharp), &
@@ -774,6 +779,11 @@ contains
         type(error_type), allocatable, intent(out) :: error
         call run_case("drift_source_cyl", [character(len=40) :: far_file, near_file, "SecondOrder/PanelDiagnostics.txt"], error)
     end subroutine run_drift_source_cyl
+
+    subroutine run_drift_source_cyl_gmres(error)
+        type(error_type), allocatable, intent(out) :: error
+        call run_case("drift_source_cyl_gmres", [character(len=40) :: far_file, near_file], error)
+    end subroutine run_drift_source_cyl_gmres
 
     subroutine run_drift_source_cyl_half(error)
         type(error_type), allocatable, intent(out) :: error
@@ -2571,6 +2581,24 @@ contains
         type(error_type), allocatable, intent(out) :: error
         call control_same_solution("control_gmres_agrees", "control_gmres", control_gmres_limit, error)
     end subroutine control_gmres_agrees
+
+    !> An explicit velocity_method = source with ISOLV = 2: the source solve runs, and the near-field rows are those of
+    !> drift_source_cyl (direct solver), to source_gmres_limit.
+    subroutine source_gmres_agrees(error)
+        type(error_type), allocatable, intent(out) :: error
+        real(8) :: worst, worst_far
+
+        call check(error, log_has("drift_source_cyl_gmres", "source solve"), "The source solve did not run")
+        if (allocated(error)) return
+        call rows_against("source_gmres_agrees far", output_dir("drift_source_cyl_gmres")//far_file, &
+                          output_dir("drift_source_cyl")//far_file, [1, 2], worst_far, error)
+        if (allocated(error)) return
+        call rows_against("source_gmres_agrees", output_dir("drift_source_cyl_gmres")//near_file, &
+                          output_dir("drift_source_cyl")//near_file, [1, 2, 3, 4, 5, 6], worst, error)
+        if (allocated(error)) return
+        print '(4x,a,": near ",ES10.3,", far ",ES10.3)', "source_gmres_agrees", worst, worst_far
+        call check_below(error, "source_gmres_agrees", worst, source_gmres_limit)
+    end subroutine source_gmres_agrees
 
     !> F_x and F_y of the control-surface file of a case against control_cyl_free, with the limit max(table_limit,
     !> solver_path_factor x the same difference of their far-field files).

@@ -10,3 +10,5 @@ qtf_motion = 1
 moment_origin = moving
 qtf_field = 1
 write_terms = 1
+! The examples were made with differencing, the default before source
+velocity_method = differencing

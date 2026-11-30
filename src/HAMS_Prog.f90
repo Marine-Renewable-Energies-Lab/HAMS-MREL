@@ -178,6 +178,8 @@ program HAMS_MREL
                 if (gen_file_exists) has_gen_modes = .true.
             end do
         end do
+        call resolve_velocity_default(so_opts, ISOLV, IRSP, so_msg)
+        if (len_trim(so_msg) > 0) print '(a)', ' Mean drift note: '//trim(so_msg)
         call validate_second_order(so_opts, ISOL, H, ISOLV, IRSP, has_gen_modes, success, so_msg)
         if (.not. success) then
             print*, trim(so_msg)

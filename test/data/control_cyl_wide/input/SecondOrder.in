@@ -4,3 +4,4 @@ drift_methods = far control
 write_terms = 0
 motion_state = fixed
 cs_margin = 30
+velocity_method = differencing

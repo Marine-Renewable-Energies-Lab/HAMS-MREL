@@ -9,3 +9,4 @@ qtf_max_dw = 0.3
 qtf_b2 = body
 qtf_edge_weights = off
 qtf_direct = 0
+velocity_method = differencing

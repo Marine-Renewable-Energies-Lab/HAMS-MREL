@@ -8,3 +8,4 @@ qtf = 2
 qtf_max_dw = 0.3
 qtf_edge_weights = off
 qtf_direct = 1
+velocity_method = differencing

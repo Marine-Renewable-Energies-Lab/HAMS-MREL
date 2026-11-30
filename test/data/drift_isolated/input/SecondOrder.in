@@ -3,3 +3,4 @@ mean_drift = 1
 drift_methods = near
 motion_state = free
 write_terms = 0
+velocity_method = differencing

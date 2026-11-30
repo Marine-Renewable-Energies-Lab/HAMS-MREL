@@ -6,3 +6,4 @@ write_terms = 1
 ! 8 median hull panel sizes (1.9603 m), against the default 4
 cs_margin = 15.6828
 cs_bottom_margin = 15.6828
+velocity_method = differencing

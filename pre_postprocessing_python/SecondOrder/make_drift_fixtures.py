@@ -183,6 +183,8 @@ def write_control(path, depth=100.0, frequencies=(1.0,), headings=(0.0,), rotati
 
 
 def write_second_order(path, **options):
+    # The fixtures were made with differencing, the default before source; keep them on it unless a case says otherwise
+    options.setdefault("velocity_method", "differencing")
     with open(path, "w") as f:
         f.write("! Mean drift options of this integration test\n")
         for key, value in options.items():
@@ -423,6 +425,14 @@ def main():
                       headings=DRIFT_CYL_HEADINGS)
         write_second_order(os.path.join(target, "SecondOrder.in"), mean_drift=1, drift_methods=both, motion_state=motion,
                            write_terms=write_terms, velocity_method="source")
+    # drift_source_cyl with the iterative solver: an explicit source runs with ISOLV = 2, on its own dense operator
+    target = case_dir(data, "drift_source_cyl_gmres")
+    for file in ("HullMesh.pnl", "Hydrostatic.in"):
+        shutil.copyfile(os.path.join(data, "drift_cyl", "input", file), os.path.join(target, file))
+    write_control(os.path.join(target, "ControlFile.in"), depth=100.0, frequencies=(0.95,), headings=DRIFT_CYL_HEADINGS,
+                  solver=2)
+    write_second_order(os.path.join(target, "SecondOrder.in"), mean_drift=1, drift_methods=both, motion_state="free",
+                       write_terms=0, velocity_method="source")
     target = case_dir(data, "drift_source_two_round")
     for body in (1, 2):
         for file in ("HullMesh_%d.pnl" % body, "Hydrostatic_%d.in" % body):

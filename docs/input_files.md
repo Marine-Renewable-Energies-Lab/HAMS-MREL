@@ -319,7 +319,7 @@ Each line is `key = value`. Text after `!` is a comment, blank lines are ignored
 | `mean_drift` | `0`, `1`, `2` | `0` | 0 is off, 1 is unidirectional, 2 is all heading pairs. |
 | `drift_methods` | any of `far`, `near`, `control`, separated by blanks or commas | `far` | Far-field (momentum), near-field (pressure integration) and control-surface methods. See [Which method to use](#which-method-to-use). |
 | `motion_state` | `free`, `fixed` | `free` | Whether the body responds to the waves or is held fixed. |
-| `velocity_method` | `differencing`, `source` | `differencing` | How the velocity on the hull is obtained for the near-field method: from the potential on the neighbouring panels, or from a source distribution solved for at each frequency. `source` cannot be used with `ISOLV = 2` or `IRSP = 1`. See [Near-field settings](#near-field-settings). |
+| `velocity_method` | `differencing`, `source` | `source` (`differencing` with `ISOLV = 2` or `IRSP = 1`) | How the velocity on the hull is obtained for the near-field method: from the potential on the neighbouring panels, or from a source distribution solved for at each frequency. `source` cannot be used with `IRSP = 1`, and with `ISOLV = 2` its dense operator undoes the memory saving of GMRES: when the key is not given, those runs use `differencing` and the log says so. A given `source` runs with `ISOLV = 2` and stops the run with `IRSP = 1`. See [Near-field settings](#near-field-settings). |
 | `waterline_method` | `extrapolate`, `field` | `extrapolate` | How the potential at the waterline is obtained for the near-field method: from the adjacent panel and its gradient, or from the boundary integral at a point close to the waterline. See [Near-field settings](#near-field-settings). |
 | `waterline_offset` | positive real | `0.01` | With `waterline_method = field`: how far the point lies from the waterline, out from the body and down, each as a fraction of the waterline segment length. |
 | `moment_origin` | `fixed`, `moving` | `fixed` | The point the second-order moments are taken about: `XR` of each body at its mean position (`fixed`), or `XR` moving with the body (`moving`). Applies to the mean drift of all three methods and to both QTFs. See [Moment reference point](#moment-reference-point). |
@@ -390,7 +390,8 @@ The options are checked against `ControlFile.in` and the mesh files. A run is re
 - `ISOL = 2`, because the incident potential is needed.
 - The water depth `H` is above 500 m. Set `H < 0` for infinite depth instead, because the incident-wave velocity routines treat depths above 500 m differently.
 - `drift_methods` includes `near` or `control` and any generalized mode file (`gen_mod_{body}_{dof}.txt`) is present.
-- `velocity_method = source` or `cs_velocity = source` with `ISOLV = 2` (GMRES), or with `IRSP = 1` (irregular frequency removal).
+- `velocity_method = source` with `IRSP = 1` (irregular frequency removal).
+- `cs_velocity = source` with `ISOLV = 2` (GMRES), or with `IRSP = 1`.
 - `cs_margin`, `cs_bottom_margin`, `cs_panel_size` or `cs_fs_rows` is negative, or `cs_fd_step` is outside (0, 0.5].
 - `qtf` is above 0 with `mean_drift = 0`, or without `near` in `drift_methods`; `qtf` is outside 0 to 3, or `qtf_max_dw` or `qtf_max_sw` is negative.
 - `qtf_terms`, `qtf_b2`, `qtf_edge_weights`, `qtf_fs_circle` or `qtf_fs_inner` has another value than those listed (`Invalid value "<word>" for key "<key>" in SecondOrder.in.`), or `qtf_edge_angle` is not between 0 and 180.
@@ -415,12 +416,12 @@ From the first-order solution, HAMS-MREL computes the mean (time-averaged) secon
 
 With `mean_drift = 2`, each gives the loads of every pair of headings at the same frequency, for bidirectional seas. The terms of `near` and `control` go to `MeanDriftTerms.txt` (with `write_terms` 1 or 2). The files are described in [Output Files](output_files.md#wamit-format). When `far` runs with another method, the log prints their relative difference for F_x, F_y and M_z (M_z moved to the origin). Use it as a mesh check: a large difference means the other result has not converged.
 
-The defaults are `velocity_method = differencing` and `waterline_method = extrapolate`. `differencing` is the closer to far-field on hulls without sharp edges. There is no switch of method by frequency.
+The defaults are `velocity_method = source` (`differencing` with `ISOLV = 2` or `IRSP = 1`) and `waterline_method = extrapolate`. `differencing` is the closer to far-field on hulls without sharp edges. There is no switch of method by frequency.
 
 ### Which method to use
 
 - **F_x, F_y, M_z of the whole system:** far-field is the reference on any hull.
-- **Rounded hulls** (no sharp edges at the bilge or corners): near-field with the defaults, for the loads per body and for F_z, M_x, M_y.
+- **Rounded hulls** (no sharp edges at the bilge or corners): near-field with `velocity_method = differencing`, for the loads per body and for F_z, M_x, M_y.
 - **Hulls with sharp edges**, such as a flat bottom meeting a vertical wall:
   - F_z, M_x, M_y: use `control`. Near-field F_z converges slowly there and can have the wrong sign on a free hull.
   - Horizontal loads per body: near-field converges slowly. `source` is the closer up to about ka = 1.5 on a cylinder, `differencing` from about ka = 2.0, and for M_y. Check either against far-field.
@@ -443,7 +444,7 @@ The defaults are `velocity_method = differencing` and `waterline_method = extrap
 
 ### Near-field settings
 
-- **`velocity_method = source`** solves for a source distribution with the same normal derivative as the potential, and takes the velocity from its integral. The potential itself stays that of the direct solve. It costs one more dense factorization and one more set of Green function evaluations per frequency, and keeps the factorization and the gradient integrals of every symmetry block in memory: 64 nb² ns bytes, with nb panels in the base mesh and ns symmetry blocks, about as much again as the first-order arrays. The run stops if a matrix is exactly singular.
+- **`velocity_method = source`** (the default) solves for a source distribution with the same normal derivative as the potential, and takes the velocity from its integral. The potential itself stays that of the direct solve. It costs one more dense factorization and one more set of Green function evaluations per frequency, and keeps the factorization and the gradient integrals of every symmetry block in memory: 64 nb² ns bytes, with nb panels in the base mesh and ns symmetry blocks, about as much again as the first-order arrays. The run stops if a matrix is exactly singular. The operator does not depend on the first-order solver, so a given `source` also runs with `ISOLV = 2`, at the same dense cost.
 - **`waterline_method = field`** evaluates the boundary integral formula at a point `waterline_offset` segment lengths out from the body and down. The point is in the fluid if the wall at the waterline widens downward by no more than 45 degrees from the vertical; on a wider wall the run stops with a message. No other body may be closer to the point than `waterline_offset` times the segment length, so keep the gap between bodies larger than that. It costs one set of Green function evaluations per waterline segment and frequency. It converges more slowly than `extrapolate`, and in finite depth it can jump with the mesh or the offset; the run logs a warning when it is used in finite depth.
 
 ### Control-surface settings

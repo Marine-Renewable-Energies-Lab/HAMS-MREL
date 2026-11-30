@@ -11,3 +11,4 @@ qtf_b2 = body
 qtf_edge_weights = off
 qtf_direct = 0
 qtf_fs_inner = source
+velocity_method = differencing
