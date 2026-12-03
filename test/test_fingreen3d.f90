@@ -7,9 +7,12 @@
 !>     run in metres had errors growing with h (G*h up to 1 at h = 1000), from its absolute
 !>     tolerances; it is now run in units of h.
 !>  5. The routine choice follows the limits R/h < 0.02 and nu*h <= 50 exactly.
+!>  6. With FIELD, EIGENE_DIRECT (R/h 0.05 to 0.5) must match a direct sum of the series with its early stop (TOL).
+!>  7. With FIELD, EIGENE_DIRECT also takes R/h 0.03 to 0.05 at nu*h <= 50 and must match the direct sum there; the
+!>     series choice of FIELD_SERIES follows its limits (LINTON below 0.03, PIDCOCK above nu*h = 50).
 module test_fingreen3d
   use testdrive, only : new_unittest, unittest_type, error_type, check
-  use FinGreen3D_Open, only : FINGREEN3D_R, LINTON_SCALED, PIDCOCK
+  use FinGreen3D_Open, only : FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT
   use direct_sum_green_mod, only : direct_sum_green
   use Const_mod, only : GRAV => G
   implicit none
@@ -40,7 +43,10 @@ contains
       new_unittest("linton_pidcock_continuity", test_linton_pidcock_continuity), &
       new_unittest("small_r_no_scatter", test_small_r_no_scatter), &
       new_unittest("small_r_matches_direct_sum", test_small_r_matches_direct_sum), &
-      new_unittest("linton_limit", test_linton_limit) ]
+      new_unittest("linton_limit", test_linton_limit), &
+      new_unittest("field_eigene_matches_direct_sum", test_field_eigene_matches_direct_sum), &
+      new_unittest("field_band_matches_direct_sum", test_field_band_matches_direct_sum), &
+      new_unittest("field_series_choice", test_field_series_choice) ]
   end subroutine collect_fingreen3d
 
   subroutine test_selfterm_continuity(error)
@@ -148,6 +154,101 @@ contains
       end do
     end do
   end subroutine test_small_r_matches_direct_sum
+
+  !> With FIELD, R/h from 0.05 to 0.5 takes EIGENE_DIRECT, which stops its evanescent sum early (TOL). Its G and
+  !> derivatives must match a direct sum of the series, relative to the largest of each over the R/h of a row.
+  subroutine test_field_eigene_matches_direct_sum(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: RH(5) = [0.05d0, 0.1d0, 0.2d0, 0.3d0, 0.45d0]
+    real(8), parameter :: NUH(5) = [0.018d0, 1d0, 5d0, 20d0, 50d0]
+    real(8) :: WVN(NK), V, H, zf(8), zp(8), e(3), emax(3), scale(3)
+    complex(8) :: g(3, size(RH)), ref(3, size(RH))
+    integer :: ih, iv, ir, iz
+    character(len=220) :: msg
+    zf = [SR_ZF, LID_ZF]; zp = [SR_ZP, LID_ZP]
+    emax = 0d0
+    do ih = 1, size(SR_DEPTHS)
+      H = SR_DEPTHS(ih)
+      do iv = 1, size(NUH)
+        call set_frequency(NUH(iv), H, V, WVN)
+        do iz = 1, size(zf)
+          do ir = 1, size(RH)
+            call FINGREEN3D_R(RH(ir)*H, zf(iz)*H, zp(iz)*H, V, WVN, NK, H, g(:, ir), 1, FIELD=.true.)
+            call direct_sum_green(RH(ir)*H, zf(iz)*H, zp(iz)*H, V, WVN(1), H, ref(:, ir))
+          end do
+          scale = maxval(abs(ref), dim=2)
+          do ir = 1, size(RH)
+            e = abs(g(:, ir) - ref(:, ir))/scale
+            emax = max(emax, e)
+            write(msg, '(A,3ES9.2,A,F6.1,A,F6.3,A,F5.2,A,2F7.3)') "error against direct sum (G, dG/dR, dG/dz; " // &
+              "relative to the row max) ", e, " at h = ", H, ", nu*h = ", NUH(iv), ", R/h = ", RH(ir), ", z/h = ", &
+              zf(iz), zp(iz)
+            ! Largest errors measured with TOL = 1e-8: 2.0e-8, 5.6e-5 and 2.3e-5, so the limits leave a margin of
+            ! about 10; TOL = 1e-6 misses them (1.6e-3 in dG/dR at R/h = 0.05).
+            call check(error, e(1) < 2d-7 .and. e(2) < 6d-4 .and. e(3) < 3d-4, trim(msg))
+            if (allocated(error)) return
+          end do
+        end do
+      end do
+    end do
+    print '(A,3ES10.2)', "   field EIGENE_DIRECT, largest relative errors (G, dG/dR, dG/dz):", emax
+  end subroutine test_field_eigene_matches_direct_sum
+
+  !> With FIELD, R/h from 0.03 to 0.05 at nu*h <= 50 takes EIGENE_DIRECT over its 200 roots (LINTON before). In units of h
+  !> as the small-R test: measured at most 8e-8, 5.5e-5 and 2.6e-5 (G*h, dG/dR*h^2, dG/dz*h^2); LINTON 6.7e-5, 5.5e-4, 1.1e-3.
+  subroutine test_field_band_matches_direct_sum(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: RH(5) = [0.03d0, 0.035d0, 0.04d0, 0.045d0, 0.049d0]
+    real(8), parameter :: NUH(5) = [0.018d0, 1d0, 5d0, 20d0, 50d0]
+    real(8) :: WVN(NK), V, H, zf(8), zp(8), e(3)
+    complex(8) :: g(3), ref(3)
+    integer :: ih, iv, ir, iz
+    character(len=220) :: msg
+    zf = [SR_ZF, LID_ZF]; zp = [SR_ZP, LID_ZP]
+    do ih = 1, size(SR_DEPTHS)
+      H = SR_DEPTHS(ih)
+      do iv = 1, size(NUH)
+        call set_frequency(NUH(iv), H, V, WVN)
+        do ir = 1, size(RH)
+          do iz = 1, size(zf)
+            call FINGREEN3D_R(RH(ir)*H, zf(iz)*H, zp(iz)*H, V, WVN, NK, H, g, 1, FIELD=.true.)
+            call direct_sum_green(RH(ir)*H, zf(iz)*H, zp(iz)*H, V, WVN(1), H, ref)
+            e = [abs(g(1) - ref(1))*H, abs(g(2) - ref(2))*H**2, abs(g(3) - ref(3))*H**2]
+            write(msg, '(A,3ES9.2,A,F6.1,A,F6.3,A,F6.3,A,2F7.3)') "field error against direct sum (G*h, dG/dR*h^2, " // &
+              "dG/dz*h^2) ", e, " at h = ", H, ", nu*h = ", NUH(iv), ", R/h = ", RH(ir), ", z/h = ", zf(iz), zp(iz)
+            call check(error, e(1) < 1d-6 .and. e(2) < 5d-4 .and. e(3) < 3d-4, trim(msg))
+            if (allocated(error)) return
+          end do
+        end do
+      end do
+    end do
+  end subroutine test_field_band_matches_direct_sum
+
+  !> FIELD_SERIES picks LINTON below R/h = 0.03 (nu*h <= 50), EIGENE_DIRECT from 0.03 to 0.05 (nu*h <= 50) and PIDCOCK
+  !> from 0.0005 to 0.05 above nu*h = 50.
+  subroutine test_field_series_choice(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: NUHS(6) = [20d0, 20d0, 50d0, 60d0, 60d0, 20d0]
+    real(8), parameter :: RHS(6) = [0.029d0, 0.031d0, 0.031d0, 0.031d0, 0.01d0, 0.049d0]
+    integer, parameter :: WANT(6) = [1, 2, 2, 3, 3, 2]     ! 1 LINTON, 2 EIGENE_DIRECT, 3 PIDCOCK
+    real(8), parameter :: H = 100d0, ZF = -3d0, ZP = -6d0
+    real(8) :: WVN(NK), V, d(3)
+    complex(8) :: g(3), w(3, 3)
+    integer :: i
+    character(len=160) :: msg
+    do i = 1, size(NUHS)
+      call set_frequency(NUHS(i), H, V, WVN)
+      call FINGREEN3D_R(RHS(i)*H, ZF, ZP, V, WVN, NK, H, g, 1, FIELD=.true.)
+      call LINTON_SCALED(RHS(i)*H, ZF, ZP, V, WVN, NK, H, w(:, 1))
+      call EIGENE_DIRECT(RHS(i)*H, ZF, ZP, WVN(1), WVN, NK, H, w(:, 2))
+      call PIDCOCK(RHS(i)*H, ZF, ZP, V, WVN(1), WVN, NK, H, w(:, 3))
+      d = [maxval(abs(g - w(:, 1))), maxval(abs(g - w(:, 2))), maxval(abs(g - w(:, 3)))]
+      write(msg, '(A,F5.1,A,F6.3,A,I0,A,3ES9.2)') "wrong field series at nu*h = ", NUHS(i), ", R/h = ", RHS(i), &
+        ", expected ", WANT(i), ", differences ", d
+      call check(error, d(WANT(i)) == 0d0, trim(msg))
+      if (allocated(error)) return
+    end do
+  end subroutine test_field_series_choice
 
   subroutine test_linton_limit(error)
     type(error_type), allocatable, intent(out) :: error

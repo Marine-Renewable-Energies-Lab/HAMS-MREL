@@ -256,13 +256,17 @@
 !       The series choice of FINGREEN3D_R with FIELD                              !
 !!-------------------------------------------------------------------------------!!
 ! As the ladder of FINGREEN3D_R, but with no Limes: Limes returns isolated outliers, which a difference stencil takes
-! over 2*delta. EIGENE_DIRECT replaces EIGENE. LINTON also takes R/h from 0.02 to 0.05 when nu*h <= VHLIN, in place of
+! over 2*delta. EIGENE_DIRECT replaces EIGENE. LINTON also takes R/h from 0.02 to 0.03 when nu*h <= VHLIN, in place of
 ! PIDCOCK: a direct PIDCOCK sum of 199 roots is 6.4e-4 off a direct sum of the series in dG/dR at R/h = 0.02 and
 ! nu*h = 25, against at most 6.5e-7 for LINTON on [0.02, 0.05] up to nu*h = 25 (measured, probe against
 ! direct_sum_green of the tests). For nu*h from 25 to 50 LINTON is less accurate there: 1.8e-3 in dG/dR at
 ! nu*h = 49.9, against 1.4e-3 for the direct PIDCOCK sum, and the same as LINTON below R/h = 0.02 (measured the
 ! same way). Above nu*h = 50 PIDCOCK with Limes is kept: at nu*h = 62 a direct PIDCOCK sum is off
 ! by up to 1e5 in dG/dR at R/h = 0.0006 and LINTON by 0.1 (measured the same way).
+! From R/h = 0.03 to 0.05 (nu*h <= VHLIN) EIGENE_DIRECT takes over from LINTON: over its 200 roots it is within 5.5e-5
+! (dG/dR*h^2) and 2.6e-5 (dG/dz*h^2) of the direct sum there, against 5.5e-4 and 1.1e-3 for LINTON, and on one thread it
+! costs 42-65 us a call against 77-124 us (measured, probe and timing of validation-runs/fs-speedups/linton_band). Below
+! R/h = 0.03 the 200 roots are too few (5e-2 in dG/dR at 0.02), so LINTON stays.
 ! RHP is the R/h of the choice (RR_DECIDE or RR), RR the distance at which the series is evaluated.
 
       SUBROUTINE FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
@@ -272,11 +276,11 @@
         INTEGER,INTENT(IN):: NK
         REAL*8,INTENT(IN):: RR,RHP,ZF,ZP,V,WK,WVN(1:NK),H
         COMPLEX*16,INTENT(OUT):: FG(3)
-        REAL*8,PARAMETER:: RLIN_FIELD=0.05D0
+        REAL*8,PARAMETER:: RLIN_FIELD=0.03D0
 
         IF (RHP.LT.0.0005D0.OR.(RHP.LT.RLIN_FIELD.AND.V*H.LE.VHLIN)) THEN
           CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
-        ELSEIF (RHP.LT.0.05D0) THEN
+        ELSEIF (RHP.LT.0.05D0.AND.V*H.GT.VHLIN) THEN
           CALL PIDCOCK(RR,ZF,ZP,V,WK,WVN,NK,H,FG)
         ELSEIF (RHP.LT.0.5D0) THEN
           CALL EIGENE_DIRECT(RR,ZF,ZP,WK,WVN,NK,H,FG)
@@ -599,6 +603,10 @@
 !       evanescent series is summed directly, over at most NK roots. It stops once the
 !       bound of every term (PM*K0 or PM*KM*K1, the cosines left out) is below TOL of
 !       its partial sum. Otherwise the same as EIGENE.
+!       TOL = 1e-8 (1e-12 before): against a direct sum of the series, at most 2e-8, 5.6e-5
+!       and 2.3e-5 of the row maximum in G, dG/dR and dG/dz (largest at R/h = 0.05, where the
+!       terms fall slowly), below the 5.5e-4 of LINTON just under R/h = 0.05; 16 % fewer
+!       terms than 1e-12 (test_fingreen3d, field_eigene_matches_direct_sum).
 ! ==================================================================================
 
         SUBROUTINE EIGENE_DIRECT(R,ZF,ZP,WK,WVN,NK,H,GRN)
@@ -611,7 +619,7 @@
          REAL*8 SR,SR1,DSRR,DSRZ,DSR1R,DSR1Z
          REAL*8 ZFH,ZPH,TWOKMH,CKZF,CKZP,SKZF
          REAL*8,INTENT(IN)::R,ZF,ZP,H,WK,WVN(1:NK)
-         REAL*8,PARAMETER:: TOL=1.D-12
+         REAL*8,PARAMETER:: TOL=1.D-8
 
          COMPLEX*16,INTENT(OUT):: GRN(3)
          COMPLEX*16 CI,P0,DP0,NM0
