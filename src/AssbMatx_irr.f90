@@ -541,29 +541,26 @@ CONTAINS
 !     A is complex at a real frequency, and the least-squares solution, the minimum of ||A x - b||, solves
 !     A^H A x = A^H b (Golub and Van Loan, Matrix Computations, section 5.3). The plain transpose of Liu (2019),
 !     J. Mar. Sci. Eng. 7(3) 81, Eq. (27), is the same only for a real A, at the zero- and infinite-frequency limits.
-!     Used by ASSB_LEFT_IRR and ASSB_LEFT_IRR_MULTI. Rows are summed in order, each (I,J) by one thread.
+!     Used by ASSB_LEFT_IRR and ASSB_LEFT_IRR_MULTI. Formed by MKL's ZHERK (the upper triangle) and mirrored, so that C is
+!     Hermitian to the bit with a real diagonal. In place of a plain triple loop, which took 72 % of a one-thread first-order
+!     run with a lid (p0, profile P1 of validation-runs/nemoh-paper-cases/desk/runtime). ZHERK sums in its own order, so C
+!     differs from the loop by round-off.
 !-------------------------------------------------------------------------------
       SUBROUTINE NORMAL_MATRIX(A,M,N,C)
       IMPLICIT NONE
       INTEGER,INTENT(IN):: M,N
       COMPLEX*16,INTENT(IN):: A(M,*)
       COMPLEX*16,INTENT(OUT):: C(N,N)
-      INTEGER:: I,J,K
-      COMPLEX*16:: S
+      INTEGER:: I,J
+      EXTERNAL:: ZHERK
 
-!$OMP PARALLEL NUM_THREADS(NTHREAD)
-!$OMP DO PRIVATE(I,J,K,S)
-      DO I=1,N
-       DO J=1,N
-        S=CMPLX(0.0D0,0.0D0)
-        DO K=1,M
-         S=S+CONJG(A(K,I))*A(K,J)
-        ENDDO
-        C(I,J)=S
+      CALL ZHERK('U','C',N,M,1.0D0,A,M,0.0D0,C,N)
+      DO J=1,N
+       C(J,J)=CMPLX(DBLE(C(J,J)),0.0D0,KIND=8)
+       DO I=1,J-1
+        C(J,I)=CONJG(C(I,J))
        ENDDO
       ENDDO
-!$OMP END DO NOWAIT
-!$OMP END PARALLEL
 
       RETURN
       END SUBROUTINE NORMAL_MATRIX

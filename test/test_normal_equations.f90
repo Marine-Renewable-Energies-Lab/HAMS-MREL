@@ -21,7 +21,8 @@ contains
     testsuite = [ &
       new_unittest("solve_equals_least_squares", test_solve_equals_least_squares), &
       new_unittest("matrix_is_hermitian", test_matrix_is_hermitian), &
-      new_unittest("real_matrix_unchanged", test_real_matrix_unchanged) &
+      new_unittest("real_matrix_unchanged", test_real_matrix_unchanged), &
+      new_unittest("matrix_matches_sum", test_matrix_matches_sum) &
       ]
   end subroutine collect_normal_equations
 
@@ -108,5 +109,32 @@ contains
       end do
     end do
   end subroutine test_real_matrix_unchanged
+
+  !> NORMAL_MATRIX (MKL ZHERK, mirrored) equals the sum over the rows, C(i,j) = sum_k conj(A(k,i)) A(k,j), to round-off
+  !> relative to the largest entry, and is Hermitian to the bit with a real diagonal.
+  subroutine test_matrix_matches_sum(error)
+    type(error_type), allocatable, intent(out) :: error
+    complex(8) :: a(m, n), b(m, nrhs), c(n, n), s
+    real(8) :: worst
+    integer :: i, j, k
+
+    NTHREAD = 1
+    call system(a, b)
+    call NORMAL_MATRIX(a, m, n, c)
+    worst = 0d0
+    do i = 1, n
+      do j = 1, n
+        s = (0d0, 0d0)
+        do k = 1, m
+          s = s + conjg(a(k, i))*a(k, j)
+        end do
+        worst = max(worst, abs(c(i, j) - s))
+      end do
+    end do
+    write (*, '(4x, a, es10.3)') "NORMAL_MATRIX against the sum over the rows, max |dC|/max |C|: ", worst/maxval(abs(c))
+    call check(error, worst <= 1d-14*maxval(abs(c)), "the normal matrix is not A^H A")
+    if (allocated(error)) return
+    call check(error, all(c == conjg(transpose(c))), "the normal matrix is not Hermitian to the bit")
+  end subroutine test_matrix_matches_sum
 
 end module test_normal_equations
