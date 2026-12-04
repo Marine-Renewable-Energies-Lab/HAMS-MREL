@@ -196,15 +196,16 @@ CONTAINS
 !     The wave part G_w of the Green function and its gradient with respect to the source point XQ, at the field point
 !     XF: G = 1/r + 1/r1 + G_w (design note Sec. 1.2). INFGREEN3D (H < 0) or FINGREEN3D with FLAG = 1 return G_w + 1/r1
 !     (-1/r1 at V = -1); the image is removed here as IMAGE_TERM_EXACT removes it. At V = 0 and V = -1, G_w = 0.
-!     RRD and FIELD are passed to FINGREEN3D (the series choice of a difference stencil, see FINGREEN3D_R).
+!     RRD and FIELD are passed to FINGREEN3D (the series choice of a difference stencil, see FINGREEN3D_R), and
+!     FIELD_DIPOLE with them (the field ladder of the dipole kernel, FIELD_SERIES_DIPOLE in FinGreen3D.f90).
 !-------------------------------------------------------------------------------
-      SUBROUTINE GREEN_WAVE_GRAD(XF,XQ,V,WVN,NK,H,GW,RRD,FIELD)
+      SUBROUTINE GREEN_WAVE_GRAD(XF,XQ,V,WVN,NK,H,GW,RRD,FIELD,FIELD_DIPOLE)
       IMPLICIT NONE
       INTEGER,INTENT(IN):: NK
       REAL*8,INTENT(IN):: XF(3),XQ(3),V,WVN(NK),H
       COMPLEX*16,INTENT(OUT):: GW(4)
       REAL*8,INTENT(IN),OPTIONAL:: RRD
-      LOGICAL,INTENT(IN),OPTIONAL:: FIELD
+      LOGICAL,INTENT(IN),OPTIONAL:: FIELD,FIELD_DIPOLE
       REAL*8:: R1,SGN
 
       IF (ABS(V).LT.1.E-8.OR.ABS(V+1.D0).LT.1.E-8) THEN
@@ -214,7 +215,7 @@ CONTAINS
       IF (H.LT.0.D0) THEN
        CALL INFGREEN3D(XQ(1),XF(1),XQ(2),XF(2),XQ(3),XF(3),V,GW,1)
       ELSE
-       CALL FINGREEN3D(XQ(1),XF(1),XQ(2),XF(2),XQ(3),XF(3),V,WVN,NK,H,GW,1,RR_DECIDE=RRD,FIELD=FIELD)
+       CALL FINGREEN3D(XQ(1),XF(1),XQ(2),XF(2),XQ(3),XF(3),V,WVN,NK,H,GW,1,RR_DECIDE=RRD,FIELD=FIELD,FIELD_DIPOLE=FIELD_DIPOLE)
       ENDIF
       SGN=1.D0
       R1=SQRT((XQ(1)-XF(1))**2+(XQ(2)-XF(2))**2+(XQ(3)+XF(3))**2)
@@ -273,8 +274,10 @@ CONTAINS
        CALL GREEN_WAVE_GRAD(XP,XQ,V,WVN,NK,H,GP)
        CALL GREEN_WAVE_GRAD(XM,XQ,V,WVN,NK,H,GM)
       ELSE
-       CALL GREEN_WAVE_GRAD(XP,XQ,V,WVN,NK,H,GP,RRD=RR,FIELD=.TRUE.)
-       CALL GREEN_WAVE_GRAD(XM,XQ,V,WVN,NK,H,GM,RRD=RR,FIELD=.TRUE.)
+       ! the field ladder of first order, as before December 2026 (FIELD_SERIES_DIPOLE), so that the first-order
+       ! results of dipole panels stay as they were
+       CALL GREEN_WAVE_GRAD(XP,XQ,V,WVN,NK,H,GP,RRD=RR,FIELD=.TRUE.,FIELD_DIPOLE=.TRUE.)
+       CALL GREEN_WAVE_GRAD(XM,XQ,V,WVN,NK,H,GM,RRD=RR,FIELD=.TRUE.,FIELD_DIPOLE=.TRUE.)
       ENDIF
       GNN=((GP(2)-GM(2))*NQ(1)+(GP(3)-GM(3))*NQ(2)+(GP(4)-GM(4))*NQ(3))/(2.D0*DELTA)
 
