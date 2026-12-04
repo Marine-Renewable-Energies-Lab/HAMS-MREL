@@ -111,6 +111,9 @@ module test_qtf_direct
   ! direct_kernels_default: tdir, parts and phi_field of default_direct from the code before the sum kernel (dfd9c78),
   ! 17 digits. Printed again at the merge of main's single g (DISPERSION from g = 9.807 to Const_mod's 9.80665): tdir
   ! moved by 1.6e-7, parts 2 by 1.1e-6 and phi_field by 4.4e-6 of the largest; parts 1 is unchanged
+  ! phi_field printed again for the field-mode series (perf/eigene-direct-tol: EIGENE_DIRECT from R/h = 0.03, no
+  ! EIGEN or PIDCOCK in field mode): moved by 5.7e-7 of the largest (the two points lie about one depth from the hull,
+  ! where EIGEN was used); tdir and the parts are unchanged to the bit
   complex(8), parameter :: stored_t(6, 2) = reshape([ &
     (8.19565934920388095d+000, 1.31973532213652788d+003), (-5.00742702902898458d+001, -1.74615612726375434d+003), &
     (-9.05417965899239607d+003, -1.46829033742469875d+002), (-4.68861467496898143d+001, -2.80050798833171712d+003), &
@@ -133,8 +136,8 @@ module test_qtf_direct
     (6.61352497268228944d+002, 1.46829033742469846d+002), (-4.68861467496917257d+001, 1.27377975867029181d+003), &
     (6.13463293425242284d+001, 9.61898982901792010d+002), (4.29815634195261956d-015, -1.70372502857502534d-013)], [6, 2])
   complex(8), parameter :: stored_f(2, 2) = reshape([ &
-    (-2.25716719275750946d-002, -1.82505928965232267d-002), (2.75612915688781476d-002, -3.51860392747376655d-002), &
-    (-2.25716719275750946d-002, 1.82505928965232267d-002), (2.75612915688781476d-002, 3.51860392747376655d-002)], [2, 2])
+    (-2.25716708034498503d-002, -1.82505892128366452d-002), (2.75612897043783743d-002, -3.51860648443305807d-002), &
+    (-2.25716708034498503d-002, 1.82505892128366452d-002), (2.75612897043783743d-002, 3.51860648443305807d-002)], [2, 2])
 
 contains
 

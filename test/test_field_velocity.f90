@@ -64,7 +64,7 @@ contains
       new_unittest("field_row_deep_matches_inf", test_row_deep_matches_inf), &
       new_unittest("field_row_deep_within_tol", test_row_deep_within_tol), &
       new_unittest("field_row_deep_seabed", test_row_deep_seabed), &
-      new_unittest("field_deep_beats_limes", test_deep_beats_limes), &
+      new_unittest("field_mode_beats_deep_above_nuh_50", test_deep_beats_limes), &
       new_unittest("field_deep_draft_guard", test_deep_draft_guard) &
       ]
   end subroutine collect_field_velocity
@@ -106,17 +106,15 @@ contains
 
   !> FINGREEN3D picks its series by R/h (FINGREEN3D_R), and the series do not agree exactly at a switch. A central
   !> difference whose two points straddle a switch then takes the mismatch over 2 delta. With RR_DECIDE at the centre both
-  !> points take the centre's series, and the difference matches dG/dx at the centre. Shown at R/h = 0.5 and 0.05,
-  !> h = 50, omega = 0.4: the case of the box at m2 that failed the drift gate. The calls take FIELD, as the stencil points
-  !> of field_influence_row do. Without FIELD the 0.05 case fails: the Limes noise of EIGENE just above R/h = 0.05 gives
-  !> 2.8e-2 with one series (measured). With FIELD the jumps are smaller (2.6e-8 and 5e-9 of G, measured), so the check
-  !> that the test sees them asks for the error with two series to be 10 times that with one, not above the limit.
+  !> points take the centre's series, and the difference matches dG/dx at the centre. Shown at h = 50, omega = 0.4 (the case
+  !> of the box at m2 that failed the drift gate) at R/h = 0.03, the one switch of the field mode at this nu*h (LINTON to
+  !> EIGENE_DIRECT; it was at 0.05 and 0.5 before EIGENE_DIRECT took R/h 0.03 to 0.05 and from 0.5). The calls take FIELD,
+  !> as the stencil points of field_influence_row do. The check that the test sees the jump asks for the error with two
+  !> series to be 10 times that with one, not above the limit.
   subroutine test_one_series(error)
     type(error_type), allocatable, intent(out) :: error
 
-    call series_case(0.5d0, error)
-    if (allocated(error)) return
-    call series_case(0.05d0, error)
+    call series_case(0.03d0, error)
   end subroutine test_one_series
 
   subroutine series_case(r_over_h, error)
@@ -1026,9 +1024,10 @@ contains
   end function image_d
 
   !> An outlier-type pair of the field passes above nu h = 50 (gbench/results/outlier_check.txt, point 286 at 1.6 rad/s:
-  !> h = 200 m, field point on z = 0, source 0.98 m down, R/h = 0.00147, nu h = 52.2). There FINGREEN3D in field mode keeps
-  !> the Limes of PIDCOCK and misses the direct eigenfunction sum (direct_sum_green) by 1.5e-1 of the row maximum in
-  !> dG/dR; INFGREEN3D, by 4.4e-6. Here the wave part of each against the direct sum (pair_errors): the deep-water error
+  !> h = 200 m, field point on z = 0, source 0.98 m down, R/h = 0.00147, nu h = 52.2). FINGREEN3D in field mode used the
+  !> Limes of PIDCOCK there and missed the direct eigenfunction sum (direct_sum_green) by more than INFGREEN3D did; it now
+  !> takes LINTON with 40 terms (FIELD_SERIES). Here the wave part of each against the direct sum (pair_errors), in units
+  !> of h: field mode 1.1e-3, deep water 1.67 (measured, the seabed images that INFGREEN3D lacks); the field-mode error
   !> must be the smaller, by 10 at least.
   subroutine test_deep_beats_limes(error)
     type(error_type), allocatable, intent(out) :: error
@@ -1046,9 +1045,9 @@ contains
     print '(4x,a,f7.5,a,f6.2,a,es10.3,a,es10.3)', "against the direct sum at R/h = ", &
       sqrt((xq(1) - xf(1))**2 + (xq(2) - xf(2))**2)/depth, ", nu h = ", nu*depth, ": field mode ", e_fin, &
       ", deep water ", e_inf
-    write (info, '(a,es10.3,a,es10.3)') "deep water is not closer to the direct sum than field mode: ", e_inf, " against ", &
-      e_fin
-    call check(error, e_fin > 10d0*e_inf, trim(info))
+    write (info, '(a,es10.3,a,es10.3)') "field mode is not closer to the direct sum than deep water: ", e_fin, " against ", &
+      e_inf
+    call check(error, e_inf > 10d0*e_fin, trim(info))
   end subroutine test_deep_beats_limes
 
   !> The depth guard of the deep-water field rows (deep_rows_allowed, field_deep_draft): a draft of 10 m, k0 h = 12 at every

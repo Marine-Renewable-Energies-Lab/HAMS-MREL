@@ -383,7 +383,10 @@ contains
       if (hh < 0d0) then
         call GREEN_WAVE_GRAD(x, xq, nu, wvn, NK, hh, g4)
       else
-        call GREEN_WAVE_GRAD(x, xq, nu, wvn, NK, hh, g4, RRD=sqrt(sum((xq(1:2) - xf(1:2))**2)), FIELD=.true.)
+        ! the field ladder of GREEN_WAVE_NN (the dipole kernel's, FIELD_SERIES_DIPOLE), so that the extrapolation takes
+        ! the same series as the differences it checks
+        call GREEN_WAVE_GRAD(x, xq, nu, wvn, NK, hh, g4, RRD=sqrt(sum((xq(1:2) - xf(1:2))**2)), FIELD=.true., &
+                             FIELD_DIPOLE=.true.)
       end if
     end subroutine grad_at
   end subroutine test_step
