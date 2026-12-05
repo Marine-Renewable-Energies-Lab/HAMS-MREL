@@ -15,7 +15,11 @@ module test_integration_config1
     !                                          OAMASS     ODAMPING
     !   ifort 2022.1 vs ifx 2022.1             1.2e-6     2.2e-4
     !   Change of g from 9.807 to 9.80665      6.5e-6     2.2e-4
-    ! The damping noise sits in couplings that the array's symmetry makes zero
+    !   One series for the first-order         7.5e-5     2.1e-4
+    !   finite-depth Green function (2026-12)
+    ! The last change is above the OAMASS limit: the old series was off by up to 1.2e-3 at the body-to-body panel
+    ! pairs (R/h 0.77 and 1.54 at nu h = 0.018), so the stored outputs were regenerated with that change (ifx 2024.2,
+    ! -O3). The damping noise sits in couplings that the array's symmetry makes zero
     ! (surge-heave, pitch-heave at 0.05 rad/s); physical entries agree to ~1e-5.
     ! Limits are about 8x (OAMASS) and 5x (ODAMPING) the largest value measured.
     real(kind=8), parameter :: oamass_tolerance = 5.0d-5
