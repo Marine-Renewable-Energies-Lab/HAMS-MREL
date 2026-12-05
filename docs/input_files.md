@@ -449,7 +449,7 @@ The defaults are `velocity_method = source` (`differencing` with `ISOLV = 2` or 
 
 ### Control-surface settings
 
-- **`cs_velocity = green`** differentiates the potential on C by finite differences of the Green function, with the step `cs_fd_step`. In finite depth above ν·h = 50 (ν = ω²/g), the Green function still uses the series acceleration (Limes) that makes field values jump at small horizontal distances, so its values on C may scatter, and the log warns at each such frequency. There, check against `far`, or use deep water (`H < 0`) where kh is large.
+- **`cs_velocity = green`** differentiates the potential on C by finite differences of the Green function, with the step `cs_fd_step`. In finite depth above ν·h = 100 (ν = ω²/g), none of the tested series of the Green function converges at small horizontal distances, so its values on C may be inaccurate, and the log warns at each such frequency. There, check against `far`, or use deep water (`H < 0`) where kh is large.
 - **`cs_fd_step`** above about 0.3 brings the centroids of the top row of C (a quarter panel below z = 0) within one step of z = 0. Their dφ/dz is then taken from the free-surface condition, which is off below z = 0. Keep the default.
 - **`cs_fs_rows`** counts the rows from the waterline to Γc, the line where C meets z = 0, by their mean distances from the centre of the waterplane bounding box.
 - The generated C of each body is written to the output directory as `CSMesh_<b>.pnl`, and can be edited and read back with `cs_shape = file`. With `qtf_b2 = control`, C and F are built and checked as for `drift_methods = control`, also when `drift_methods` has no `control`.

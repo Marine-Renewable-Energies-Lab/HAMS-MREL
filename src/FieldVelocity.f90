@@ -36,8 +36,8 @@ MODULE FieldVelocity
    ! (x_decide of field_influence_row), so that no jump between the two panel integrals enters a difference. They also take
    ! the centre's choice of the FINGREEN3D series, which do not agree exactly where FINGREEN3D_R switches between them.
    ! And they take field_mode: FINGREEN3D then sums its series directly, since Limes in EIGENE and PIDCOCK returns
-   ! isolated outliers, which a difference takes over 2 delta (FinGreen3D.f90, FINGREEN3D_R). The exception is PIDCOCK
-   ! for nu*h > 50, which keeps Limes (FIELD_SERIES in FinGreen3D.f90).
+   ! isolated outliers, which a difference takes over 2 delta (FinGreen3D.f90, FINGREEN3D_R). The field mode uses only
+   ! LINTON and EIGENE_DIRECT (FIELD_SERIES in FinGreen3D.f90).
    ! The rows of one stencil point serve every state before the next point, and no row is stored: the rows of all points
    ! would take (stencil points x N_C) x N_hull x nsys x 2 complex numbers, about 5 GB at 7168 hull panels and 4000 C
    ! panels [derived].

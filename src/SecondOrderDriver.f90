@@ -148,7 +148,7 @@ MODULE SecondOrderDriver
    TYPE(cs_points) :: fp_pts                           ! the field points, kind CS_FREE
    ! Free-surface integral of the difference QTF (qtf_terms = full)
    LOGICAL :: fs_terms = .FALSE.                       ! the fields on the inner free surface and the partial waves are kept
-   LOGICAL :: sum_nuh_warned = .FALSE.                  ! the nu*h > 50 warning of the second-order solves was logged
+   LOGICAL :: sum_nuh_warned = .FALSE.                  ! the nu*h > 100 warning of the second-order solves was logged
    LOGICAL :: deep_logged = .FALSE.                     ! the first switch of the field rows to deep water was logged
    LOGICAL :: guard_logged = .FALSE.                    ! the depth guard of field_deep (field_deep_draft) was logged
    REAL(8) :: hull_draft = -1D0                         ! the draft of the hull for field_deep, from mesh%xnode; < 0 not yet
@@ -969,11 +969,11 @@ CONTAINS
 
    SUBROUTINE warn_second_order_nuh(omega)
       ! The second-order free-surface fields at Omega (psi, the inner Green matrix) come from the finite-depth Green function
-      ! in the field mode, like the first-order ones. Above nu*h = 50 (nu = Omega^2/g, reached by the sum frequencies in deep
-      ! water: 80 at Omega = 2.8 rad/s and h = 100 m) the field series keeps the Limes acceleration of PIDCOCK, the regime the
-      ! 2e-4 check of FINGREEN3D (up to nu*h = 59) does not cover. Once per run, at the first Omega that reaches it.
+      ! in the field mode, like the first-order ones. Above nu*h = 100 (nu = Omega^2/g, reached by the sum frequencies in
+      ! deep water: 160 at Omega = 2.8 rad/s and h = 200 m) no tested series of the field mode converges (FIELD_SERIES in
+      ! FinGreen3D.f90). Once per run, at the first Omega that reaches it.
       REAL(8), INTENT(IN) :: omega
-      REAL(8), PARAMETER :: LIMES_NUH = 50D0
+      REAL(8), PARAMETER :: LIMES_NUH = 100D0
       REAL(8) :: nuh
 
       IF (sum_nuh_warned .OR. H < 0D0) RETURN
@@ -981,8 +981,8 @@ CONTAINS
       IF (nuh > LIMES_NUH) THEN
          sum_nuh_warned = .TRUE.
          WRITE (*, '(a,F10.5,a,F8.2,a)') ' QTF second-order free surface warning: Omega', omega, ' rad/s, nu*h =', nuh, &
-            ' > 50: the finite-depth field values may scatter (the Green function series uses Limes there); this and all'// &
-            ' higher Omega, shown once.'
+            ' > 100: the finite-depth field values may be inaccurate (no tested Green function series converges there);'// &
+            ' this and all higher Omega, shown once.'
       END IF
    END SUBROUTINE warn_second_order_nuh
 
@@ -1393,15 +1393,15 @@ CONTAINS
    SUBROUTINE field_frequency()
       ! The first-order potential and gradient of every heading at the field points, kept for the partial second-order field.
       ! The states are at the current global frequency, which fields_green reads. The route is always the Green function with
-      ! the central-difference step FIELD_FD_STEP of the nearest hull panel, whatever velocity_method is. Above nu*h = 50 the
-      ! field mode of FINGREEN3D keeps the Limes acceleration of PIDCOCK, as on the control surface, so the same warning.
+      ! the central-difference step FIELD_FD_STEP of the nearest hull panel, whatever velocity_method is. Above nu*h = 100 no
+      ! tested series of the field mode of FINGREEN3D converges, as on the control surface, so the same warning.
       TYPE(cs_fields), ALLOCATABLE :: fields(:)
-      REAL(8), PARAMETER :: LIMES_NUH = 50D0
+      REAL(8), PARAMETER :: LIMES_NUH = 100D0
       INTEGER(8) :: t0, t1, rate
 
       IF (H >= 0D0 .AND. states(1)%nu*H > LIMES_NUH) THEN
          WRITE (*, '(a,F10.5,a,F8.2,a)') ' QTF field points warning: omega', W1, ', nu*h =', states(1)%nu*H, &
-            ' > 50: the finite-depth field values may scatter (the Green function series still uses Limes there).'
+            ' > 100: the finite-depth field values may be inaccurate (no tested Green function series converges there).'
       END IF
       ALLOCATE (fields(SIZE(states)))
       CALL SYSTEM_CLOCK(t0, rate)
@@ -1416,9 +1416,9 @@ CONTAINS
       ! qtf_terms = full: the total first-order fields of every heading at the inner free-surface points (fs_inner_fields:
       ! stock route, horizontal Laplacian from the offsets fs_delta) and the partial waves of the scattered potential outside
       ! R (fs_circle_modes: samples by the centroid route, with the mode check), into the QTF store. The states are at the
-      ! current global frequency, whose WVN gives the evanescent wave numbers. Above nu*h = 50 the field mode of FINGREEN3D
-      ! keeps the Limes acceleration of PIDCOCK, as on the control surface, so the same warning, unless the rows take the
-      ! deep-water Green function there (field_deep).
+      ! current global frequency, whose WVN gives the evanescent wave numbers. Above nu*h = 100 no tested series of the field
+      ! mode of FINGREEN3D converges, as on the control surface, so the same warning, unless the rows take the deep-water
+      ! Green function there (field_deep).
       ! With psi_fs_merge the 6 x nbody psi states of psi_main (psi_states) join the headings, in place of the pass of
       ! keep_fs_psi (item 4 of the field-pass speed-ups): psi at an inner point is the centre value of its stencil, the
       ! row of fs_sample_phi at the point, before the waterline fit (which stays that of the headings); the circle samples
@@ -1435,7 +1435,7 @@ CONTAINS
       ! qtf_fs_inner = source: the source strengths, the fields at the samples of the fit, grad_h psi_k at the points
       COMPLEX(8), ALLOCATABLE :: sig(:, :), gpsi(:, :, :)
       TYPE(fs_point_field), ALLOCATABLE :: fsamp(:, :)
-      REAL(8), PARAMETER :: LIMES_NUH = 50D0
+      REAL(8), PARAMETER :: LIMES_NUH = 100D0
       REAL(8) :: kev(fs_nev)
       INTEGER(8) :: t0, t1, rate
       INTEGER :: ib, nh, nst, ist
@@ -1444,7 +1444,7 @@ CONTAINS
       deep = field_deep(opts)
       IF (.NOT. deep .AND. states(1)%nu*H > LIMES_NUH) THEN
          WRITE (*, '(a,F10.5,a,F8.2,a)') ' QTF free surface warning: omega', W1, ', nu*h =', states(1)%nu*H, &
-            ' > 50: the finite-depth field values may scatter (the Green function series still uses Limes there).'
+            ' > 100: the finite-depth field values may be inaccurate (no tested Green function series converges there).'
       END IF
       nh = SIZE(states)
       IF (psi_fs_merge) THEN
@@ -1540,8 +1540,8 @@ CONTAINS
    SUBROUTINE control_fields(opts, fields)
       ! The fields on C (and F) of every heading of the frequency in one pass over the points. The states are at the current
       ! global frequency, which fields_green and fields_source read.
-      ! Above nu*h = 50 (VHLIN in FinGreen3D.f90) the field mode of FINGREEN3D keeps the Limes acceleration of PIDCOCK
-      ! (FIELD_SERIES), whose isolated outliers a central difference takes over (FieldVelocity.f90), so the green route warns.
+      ! Above nu*h = 100 no tested series of the field mode of FINGREEN3D converges (FIELD_SERIES; up to 100 LINTON with 40
+      ! terms is within 5e-3 of a direct sum), so the green route warns.
       ! The rows are always those of the depth: the deep-water rows of field_deep do not hold below z = 0, where they miss
       ! the seabed images (field_deep, test field_row_deep_seabed).
       ! With psi_cs_merge (B2 on C and F, cs_velocity = green) the 6 x nbody psi states of psi_main (psi_states) join the
@@ -1550,7 +1550,7 @@ CONTAINS
       ! the values are those of the separate passes to the bit.
       TYPE(so_options), INTENT(IN) :: opts
       TYPE(cs_fields), INTENT(OUT) :: fields(:)
-      REAL(8), PARAMETER :: LIMES_NUH = 50D0
+      REAL(8), PARAMETER :: LIMES_NUH = 100D0
       TYPE(first_order_state), ALLOCATABLE :: ps(:), sts(:)
       TYPE(cs_fields), ALLOCATABLE :: fall(:)
       COMPLEX(8), ALLOCATABLE :: grad(:, :, :)
@@ -1562,7 +1562,8 @@ CONTAINS
       IF (.NOT. opts%do_control) who = 'QTF B2 control surface'
       IF (opts%cs_velocity /= 2 .AND. H >= 0D0 .AND. states(1)%nu*H > LIMES_NUH) THEN
          WRITE (*, '(a,F10.5,a,F8.2,a)') ' '//who//' warning: omega', W1, ', nu*h =', states(1)%nu*H, &
-            ' > 50: the finite-depth field values on C may scatter (the Green function series still uses Limes there).'
+            ' > 100: the finite-depth field values on C may be inaccurate (no tested Green function series converges'// &
+               ' there).'
          IF (opts%do_control) THEN
             WRITE (*, '(a)') ' Check against drift_methods = far, or use deep water (H < 0) where kh is large.'
          ELSE

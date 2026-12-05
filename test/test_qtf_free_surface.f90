@@ -484,15 +484,19 @@ end subroutine test_mode_miss_threads
 !>   2. At every circle sample they equal the centroid route (fs_sample_phi, centroid_only) to within samples_limit; the
 !>      gap is the error of FINGREEN3D in field mode, which item 1 shows by the same samples against the direct sum.
 !>   3. The amplitudes at R (a H_m(k0 R), a K_m(kn R)) equal pw_decompose of the centroid samples to within the
-!>      decomposition's own mode-check miss (fs_mode_miss on all samples), relative to the largest amplitude at R.
-!>   4. The miss of fs_circle_modes on the graf route (every 8th sample) is at most the gap of item 2.
+!>      decomposition's own mode-check miss (fs_mode_miss on all samples) or pw_limit, the accuracy of the panel route
+!>      (item 1), whichever is larger, relative to the largest amplitude at R.
+!>   4. The miss of fs_circle_modes on the graf route (every 8th sample) is at most the gap of item 2, or pw_limit.
 !>   5. The half mesh gives the full mesh's amplitudes, to 1e-10 relative.
 !> Prints the wall time of fs_circle_modes on both routes (indicative).
 !> Measured (Task 5), full and half mesh alike: item 1 3.6e-9 (MF) and 2.7e-9; item 2 1.7e-6 and 2.4e-7, with the
 !> samples themselves 1.7e-6 and 2.4e-7 off the direct sum (FINGREEN3D in field mode); item 3 2.4e-7 and 1.7e-8 against
 !> a miss of 1.1e-6 and 1.5e-7; item 4 1.7e-6 and 1.7e-7; item 5 1.7e-15. With mmax 50, nev 30 (other depth nodes) the
 !> samples were 2.9e-5 off the panel waves, as they are off the direct sum. So the brief's 1e-6 is put on the direct sum
-!> (item 1, pw_limit), and samples_limit is the measured sample error rounded up. The direct sum takes nu = k0 tanh k0h
+!> (item 1, pw_limit), and samples_limit is the measured sample error rounded up.
+!> Since the field series of December 2026 (FIELD_SERIES: LINTON with 40 terms above nu*h = 50, EIGENE_DIRECT from R/h =
+!> 0.03) the samples are 6.8e-11 and 7.4e-13 off the direct sum, so the miss of item 3 fell to 3.3e-11 and 2.4e-13, below
+!> the panel route's own 3.6e-9 (item 1); item 3 then compares to pw_limit (measured 4.9e-9 and 2.7e-9). The direct sum takes nu = k0 tanh k0h
 !> of the wave numbers, as the partial waves do. (Before DISPERSION took Const_mod's G it had g = 9.807, and with the V
 !> of the globals, g = 9.80665, both routes were 2e-6 to 4e-6 off it; the two are now the same.)
 subroutine test_from_panels_samples(error)
@@ -585,10 +589,13 @@ subroutine test_from_panels_samples(error)
     if (allocated(error)) exit
     write (info, '(a,i0,a,2es10.3,a,2es10.3)') "panel amplitudes differ from pw_decompose (isy ", isym, ") ", e_a, &
       " by more than its miss ", m_d
-    call check(error, all(e_a <= m_d), trim(info))
+    call check(error, all(e_a <= max(m_d, pw_limit)), trim(info))
     if (allocated(error)) exit
     write (info, '(a,2es10.3,a,2es10.3)') "graf mode check ", miss, " above the miss at all samples ", e_s
-    call check(error, all(miss <= e_s * (1d0 + 1d-12)), trim(info))
+    ! both measure the panel route against samples, evaluated in two ways; since the field series of December 2026 the
+    ! sample error is below the panel route's own (3e-9, item 1), so either may be the larger: the miss must stay within
+    ! the gap of item 2 or pw_limit (before, both were 1.7e-6, set by the samples, and miss <= e_s held to 1e-12)
+    call check(error, all(miss <= max(e_s * (1d0 + 1d-12), pw_limit)), trim(info))
     if (allocated(error)) exit
     if (isym == 0) then
       pfull = pw
