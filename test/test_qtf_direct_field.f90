@@ -39,10 +39,9 @@ module test_qtf_direct_field
   ! Stokes form against the plain form, on fields for which both are integrated exactly (test_b2_identity); 9.8e-8
   ! measured
   real(8), parameter :: b2_limit = 1d-6
-  ! The B2 part of direct_field_at_points against b2_stokes_at_point in field mode: the same sums, so to rounding; and the
-  ! default route must differ from it by more than route_min_diff at these points, so that the test sees the route
-  ! (ruling C7 of the 7c-1 ledger). Measured: the default route differs by 2.1e-7; route_min_diff is a tenth of it
-  real(8), parameter :: route_limit = 1d-12, route_min_diff = 2d-8
+  ! The B2 part of direct_field_at_points against b2_stokes_at_point in field mode: the same sums, so to rounding. The
+  ! default route differed by 2.1e-7 before December 2026 (ruling C7 of the 7c-1 ledger); it now takes the same series.
+  real(8), parameter :: route_limit = 1d-12
   ! The field 0.25 panel sizes off a panel centroid against the panel value (spec, Phase 7 item 2); 1.5e-3 measured
   real(8), parameter :: approach_limit = 2d-2
   ! Half mesh against whole: the same sums in another order, and the Green function at mirrored points; 1.7e-14 measured
@@ -350,10 +349,10 @@ contains
   ! ------------------------------------------------------------------------------------------------ B2 route
 
   !> The B2 part of direct_field_at_points (vf = 0, phi_D = 0, so phi = -r_B2/(4 pi)) takes the field-mode route of
-  !> FINGREEN3D, as the rows do: at depth 10, where the routes differ, on the truncated cylinder with its waterline (so
+  !> FINGREEN3D, as the rows do: at depth 10, where the routes differed, on the truncated cylinder with its waterline (so
   !> the line integral is in), with the densities of pair_densities, at the 6 points of the radiation identity. It equals
-  !> -b2_stokes_at_point(field_mode = .true.)/(4 pi) to rounding, and differs from the default route (field_mode absent,
-  !> as Phase 7a calls it) by more than route_min_diff, so a B2 part on the default route fails the first check.
+  !> -b2_stokes_at_point(field_mode = .true.)/(4 pi) to rounding. Since December 2026 the default route (field_mode absent,
+  !> as Phase 7a calls it) takes the same series, so both references must agree with it to rounding.
   subroutine test_b2_field_route(error)
     type(error_type), allocatable, intent(out) :: error
     type(panel_mesh) :: full, mesh
@@ -396,7 +395,7 @@ contains
     write(line, '(a,es10.2,a,es10.2,a,es10.2)') "B2 part against the field route ", rel_field, &
       ", against the default route ", rel_default, "; largest |phi| ", maxval(abs(ref_field))
     print '(4x,a)', trim(line)
-    call check(error, rel_field <= route_limit .and. rel_default >= route_min_diff, line)
+    call check(error, rel_field <= route_limit .and. rel_default <= route_limit, line)
   end subroutine test_b2_field_route
 
   ! ------------------------------------------------------------------------------------------------ approach

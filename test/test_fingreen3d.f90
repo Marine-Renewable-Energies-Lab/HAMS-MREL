@@ -1,19 +1,21 @@
 !> Unit tests for the finite-depth Green function (FinGreen3D.f90).
 !>  1. G at the self point (R=0, z=z') must equal G at R=1e-4 m (LINTON SR->0 limit).
-!>  2. G must be continuous across R/h = 0.02, where LINTON hands over to PIDCOCK.
+!>  2. G must be continuous across R/h = 0.03, where LINTON hands over to EIGENE_DIRECT (0.02 and PIDCOCK before
+!>     December 2026).
 !>  3. Below R/h = 0.02 and up to nu*h = 50, G and its derivatives must not scatter when R
 !>     moves by rounding size. The epsilon algorithm in PIDCOCK did, by up to 1e5 in dG/dR*h^2.
 !>  4. There they must match a direct sum of the eigenfunction series at any depth. LINTON
 !>     run in metres had errors growing with h (G*h up to 1 at h = 1000), from its absolute
 !>     tolerances; it is now run in units of h.
-!>  5. The routine choice follows the limits R/h < 0.02 and nu*h <= 50 exactly.
+!>  5. The routine choice follows the limits R/h < 0.03 and nu*h <= 50 exactly (FIELD absent).
 !>  6. With FIELD, EIGENE_DIRECT (R/h 0.05 to 0.5) must match a direct sum of the series with its early stop (TOL).
 !>  7. With FIELD, EIGENE_DIRECT also takes R/h 0.03 to 0.05 at nu*h <= 50 and must match the direct sum there; the
 !>     series choice of FIELD_SERIES follows its limits (LINTON below 0.03, with 40 terms above nu*h = 50; EIGENE_DIRECT
 !>     from 0.03 at every nu*h and R/h).
 !>  8. With FIELD, above nu*h = 50 (LINTON with 40 terms, EIGENE_DIRECT) and from R/h = 0.5 (EIGENE_DIRECT, not EIGEN)
 !>     the values must match the direct sum.
-!>  9. With FIELD and FIELD_DIPOLE (the dipole kernel, first order) the ladder is the one before December 2026, to the bit.
+!>  9. FIELD absent, FIELD, and FIELD with FIELD_DIPOLE give the same values to the bit (one series choice since
+!>     December 2026).
 module test_fingreen3d
   use testdrive, only : new_unittest, unittest_type, error_type, check
   use FinGreen3D_Open, only : FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT, EIGEN
@@ -53,7 +55,7 @@ contains
       new_unittest("field_series_choice", test_field_series_choice), &
       new_unittest("field_high_nuh_matches_direct_sum", test_field_high_nuh), &
       new_unittest("field_far_matches_direct_sum", test_field_far), &
-      new_unittest("field_dipole_ladder_unchanged", test_field_dipole_ladder) ]
+      new_unittest("one_series_for_all_routes", test_field_dipole_ladder) ]
   end subroutine collect_fingreen3d
 
   subroutine test_selfterm_continuity(error)
@@ -85,10 +87,10 @@ contains
       do i = 1, size(OMEGAS)
         H = DEPTHS(j); W = OMEGAS(i); V = W*W/GRAV
         call DISPERSION(WVN, NK, W, H)
-        call FINGREEN3D_R(0.99999d0*2d-2*H, -20d0, -24d0, V, WVN, NK, H, gl, 1)
-        call FINGREEN3D_R(1.00001d0*2d-2*H, -20d0, -24d0, V, WVN, NK, H, gp, 1)
+        call FINGREEN3D_R(0.99999d0*3d-2*H, -20d0, -24d0, V, WVN, NK, H, gl, 1)
+        call FINGREEN3D_R(1.00001d0*3d-2*H, -20d0, -24d0, V, WVN, NK, H, gp, 1)
         call check(error, abs(gl(1) - gp(1)) < 1d-2*abs(gp(1)), &
-                   "G jumps across R/h = 0.02 (LINTON -> PIDCOCK)")
+                   "G jumps across R/h = 0.03 (LINTON -> EIGENE_DIRECT)")
         if (allocated(error)) return
       end do
     end do
@@ -322,60 +324,54 @@ contains
     end do
   end subroutine test_field_far
 
-  !> The dipole kernel keeps the field ladder of before December 2026 (FIELD_SERIES_DIPOLE), so that first-order results
-  !> of dipole panels do not move: LINTON (20 terms) below R/h = 0.05 at nu*h <= 50, PIDCOCK with Limes from 0.0005 to 0.05
-  !> above, EIGENE_DIRECT with the stop 1e-12 up to 0.5, EIGEN above; each to the bit.
+  !> Since December 2026 every caller takes the same series (FIELD_SERIES): the hull matrix (FIELD absent), the field
+  !> passes (FIELD) and the dipole kernel (FIELD, FIELD_DIPOLE) give the same values, to the bit, at points in each range
+  !> of the old ladders (LINTON, PIDCOCK below and above nu*h = 50, EIGENE, EIGEN).
   subroutine test_field_dipole_ladder(error)
     type(error_type), allocatable, intent(out) :: error
-    real(8), parameter :: NUHS(7) = [20d0, 20d0, 60d0, 60d0, 20d0, 20d0, 60d0]
-    real(8), parameter :: RHS(7) = [0.01d0, 0.04d0, 0.01d0, 0.04d0, 0.2d0, 0.7d0, 0.0002d0]
-    integer, parameter :: WANT(7) = [1, 1, 2, 2, 3, 4, 1]  ! 1 LINTON, 2 PIDCOCK, 3 EIGENE_DIRECT 1e-12, 4 EIGEN
+    real(8), parameter :: NUHS(8) = [20d0, 20d0, 60d0, 60d0, 20d0, 20d0, 60d0, 1.5d0]
+    real(8), parameter :: RHS(8) = [0.01d0, 0.04d0, 0.01d0, 0.04d0, 0.2d0, 0.7d0, 0.0002d0, 0.58d0]
     real(8), parameter :: H = 100d0, ZF = -3d0, ZP = -6d0
     real(8) :: WVN(NK), V
-    complex(8) :: g(3), w(3)
+    complex(8) :: g0(3), gf(3), gd(3)
     integer :: i
     character(len=160) :: msg
     do i = 1, size(NUHS)
       call set_frequency(NUHS(i), H, V, WVN)
-      call FINGREEN3D_R(RHS(i)*H, ZF, ZP, V, WVN, NK, H, g, 1, FIELD=.true., FIELD_DIPOLE=.true.)
-      select case (WANT(i))
-      case (1); call LINTON_SCALED(RHS(i)*H, ZF, ZP, V, WVN, NK, H, w)
-      case (2); call PIDCOCK(RHS(i)*H, ZF, ZP, V, WVN(1), WVN, NK, H, w)
-      case (3); call EIGENE_DIRECT(RHS(i)*H, ZF, ZP, WVN(1), WVN, NK, H, w, 1d-12)
-      case (4); call EIGEN(RHS(i)*H, ZF, ZP, WVN(1), WVN, NK, H, w)
-      end select
-      write(msg, '(A,F6.1,A,F7.4,A,I0,A,ES9.2)') "dipole field ladder changed at nu*h = ", NUHS(i), ", R/h = ", RHS(i), &
-        ", expected series ", WANT(i), ", difference ", maxval(abs(g - w))
-      call check(error, maxval(abs(g - w)) <= 1d-12*maxval(abs(w)), trim(msg))
+      call FINGREEN3D_R(RHS(i)*H, ZF, ZP, V, WVN, NK, H, g0, 1)
+      call FINGREEN3D_R(RHS(i)*H, ZF, ZP, V, WVN, NK, H, gf, 1, FIELD=.true.)
+      call FINGREEN3D_R(RHS(i)*H, ZF, ZP, V, WVN, NK, H, gd, 1, FIELD=.true., FIELD_DIPOLE=.true.)
+      write(msg, '(A,F6.1,A,F7.4,A,2ES9.2)') "routes differ at nu*h = ", NUHS(i), ", R/h = ", RHS(i), &
+        ": hull - field, dipole - field ", maxval(abs(g0 - gf)), maxval(abs(gd - gf))
+      call check(error, all(g0 == gf) .and. all(gd == gf), trim(msg))
       if (allocated(error)) return
     end do
   end subroutine test_field_dipole_ladder
 
+  !> The series of each range: LINTON with 20 terms below R/h = 0.03 up to nu*h = 50, with 40 terms above (in place of
+  !> PIDCOCK with Limes, which failed there), EIGENE_DIRECT from R/h = 0.03 (in place of PIDCOCK, EIGENE and EIGEN). The
+  !> result must match the expected routine to rounding (inlining can change the last bits).
   subroutine test_linton_limit(error)
     type(error_type), allocatable, intent(out) :: error
     real(8), parameter :: H = 100d0, ZF = -1d0, ZP = -3d0
-    real(8), parameter :: NUH(6) = [49.9d0, 50.1d0, 60d0, 60d0, 20d0, 20d0]
-    real(8), parameter :: RH(6) = [0.01d0, 0.01d0, 0.01d0, 0.0004d0, 0.0199d0, 0.0201d0]
-    logical, parameter :: WANT_LINTON(6) = [.true., .false., .false., .true., .true., .false.]
-    real(8) :: WVN(NK), V, dl, dp
-    complex(8) :: g(3), wl(3), wp(3)
+    real(8), parameter :: NUH(7) = [49.9d0, 50.1d0, 60d0, 60d0, 20d0, 20d0, 1.5d0]
+    real(8), parameter :: RH(7) = [0.01d0, 0.01d0, 0.01d0, 0.0004d0, 0.0299d0, 0.0301d0, 0.58d0]
+    integer, parameter :: WANT(7) = [1, 2, 2, 2, 1, 3, 3]   ! 1 LINTON (20), 2 LINTON (40), 3 EIGENE_DIRECT
+    real(8) :: WVN(NK), V
+    complex(8) :: g(3), w(3)
     integer :: i
     character(len=100) :: msg
-    ! The result must match the expected routine to rounding (inlining can change the last
-    ! bits) and differ from the other one by much more than that.
     do i = 1, size(NUH)
       call set_frequency(NUH(i), H, V, WVN)
       call FINGREEN3D_R(RH(i)*H, ZF, ZP, V, WVN, NK, H, g, 1)
-      call LINTON_SCALED(RH(i)*H, ZF, ZP, V, WVN, NK, H, wl)
-      call PIDCOCK(RH(i)*H, ZF, ZP, V, WVN(1), WVN, NK, H, wp)
-      dl = maxval(abs(g - wl)/abs(wl)); dp = maxval(abs(g - wp)/abs(wp))
-      write(msg, '(A,F5.1,A,F7.4,A,L1,A,2ES9.2)') "wrong routine at nu*h = ", NUH(i), ", R/h = ", RH(i), &
-        ", LINTON expected: ", WANT_LINTON(i), ", differences ", dl, dp
-      if (WANT_LINTON(i)) then
-        call check(error, dl < 1d-10 .and. dp > 1d-6, trim(msg))
-      else
-        call check(error, dp < 1d-10 .and. dl > 1d-6, trim(msg))
-      end if
+      select case (WANT(i))
+      case (1); call LINTON_SCALED(RH(i)*H, ZF, ZP, V, WVN, NK, H, w)
+      case (2); call LINTON_SCALED(RH(i)*H, ZF, ZP, V, WVN, NK, H, w, NTERM=40)
+      case (3); call EIGENE_DIRECT(RH(i)*H, ZF, ZP, WVN(1), WVN, NK, H, w)
+      end select
+      write(msg, '(A,F5.1,A,F7.4,A,I0,A,ES9.2)') "wrong routine at nu*h = ", NUH(i), ", R/h = ", RH(i), &
+        ", expected series ", WANT(i), ", difference ", maxval(abs(g - w)/abs(w))
+      call check(error, maxval(abs(g - w)/abs(w)) < 1d-10, trim(msg))
       if (allocated(error)) return
     end do
   end subroutine test_linton_limit

@@ -169,12 +169,10 @@
         INTEGER TAG,NK
         REAL*8,INTENT(IN),OPTIONAL:: RR_DECIDE
         LOGICAL,INTENT(IN),OPTIONAL:: FIELD,FIELD_DIPOLE
-        LOGICAL PLAIN,DIPOLE
         REAL*8 R,R1,RR,ZPQ,PI4,RHP,WK
         REAL*8,INTENT(IN)::ZF,ZP,V,WVN(1:NK),H
         COMPLEX*16,INTENT(OUT):: GRN(3)
         COMPLEX*16 FG(3)
-        REAL*8,PARAMETER:: RLIN=0.02D0                                           ! Limit of R/h for LINTON (nu*h: VHLIN), see below
 
         DATA  PI4 /12.56637061435917D0/
          
@@ -193,34 +191,15 @@
 ! The series do not agree exactly at the switches below. RR_DECIDE, if present, sets the choice, so that the points of a
 ! difference stencil all take the series of its centre: the series is still evaluated at RR.
         IF (PRESENT(RR_DECIDE)) RHP=DABS(RR_DECIDE/H)
-! FIELD, for the field points of a difference stencil: Limes in EIGENE and PIDCOCK returns isolated outliers, which a
-! difference takes over 2*delta. With FIELD true FIELD_SERIES picks series without Limes (LINTON and EIGENE_DIRECT,
-! see FIELD_SERIES). Absent or false: as before.
-        PLAIN=.FALSE.
-        IF (PRESENT(FIELD)) PLAIN=FIELD
-        DIPOLE=.FALSE.
-        IF (PRESENT(FIELD_DIPOLE)) DIPOLE=FIELD_DIPOLE
-        IF (PLAIN.AND.DIPOLE) THEN
-          CALL FIELD_SERIES_DIPOLE(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSEIF (PLAIN) THEN
-          CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSE
-! LINTON is used up to R/h = RLIN when nu*h <= VHLIN. Below R/h of about 0.02 the 100 terms
-! of PIDCOCK have not started to decay, and the epsilon algorithm (Limes) picks a table entry
-! that jumps when R moves by rounding size: dG/dR*h^2 then scatters by up to 1e5. Around
-! R/h = 0.02 the two are about equally accurate. Above nu*h = 50 the errors of LINTON grow
-! quickly (dG/dz*h^2 of 1.5 at nu*h = 80, 12 at 100), likely because its Ewald parameter
-! is clamped at A*k*h = 5 from nu*h = 51, so PIDCOCK is kept there.
-         IF (RHP.LT.0.0005D0.OR.(RHP.LT.RLIN.AND.V*H.LE.VHLIN)) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
-        ELSEIF (RHP.GE.0.0005D0.AND.RHP.LT.0.05D0) THEN
-          CALL PIDCOCK(RR,ZF,ZP,V,WK,WVN,NK,H,FG)
-         ELSEIF (RHP.GE.0.05D0.AND.RHP.LT.0.5D0) THEN
-          CALL EIGENE(RR,ZF,ZP,WK,WVN,NK,H,FG)
-         ELSE
-          CALL EIGEN(RR,ZF,ZP,WK,WVN,NK,H,FG)
-        ENDIF
-        ENDIF
+! One series choice for every caller (FIELD_SERIES: LINTON below R/h = 0.03, EIGENE_DIRECT above). The hull matrix
+! (FIELD absent) and the dipole kernel used a ladder with PIDCOCK, EIGENE and EIGEN until December 2026, which a
+! comparison with the eigenfunction series summed to convergence showed to be wrong in three ranges, for G, dG/dR and
+! dG/dz alike (h = 200 m, six source-field depth pairs down to z = -0.98 h): PIDCOCK above nu*h = 50 below R/h of about
+! 0.01 (errors of 1e-3 up to 100 times the largest value of the component), EIGENE just above R/h = 0.05 with both
+! points near the bottom (up to 1e-2) and EIGEN from R/h = 0.5 with its absolute stop of 1e-6 (up to 0.16 at nu*h =
+! 1.5). FIELD_SERIES is within 1.1e-7 of that sum over the same grid, nu*h = 0.02 to 100 (validation-runs/green-speed,
+! gdump.f90 and gref.py). FIELD and FIELD_DIPOLE are kept in the interface and no longer change the choice.
+        CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
         
 ! Post-process the Green function's value
 ! if R=0, the value of its derivative with respect to R should be zero
@@ -279,7 +258,7 @@
 ! EIGENE_DIRECT below R/h = 0.01), so the callers warn there. From R/h = 0.03 EIGENE_DIRECT is used at every nu*h,
 ! and from R/h = 0.5 too in place of EIGEN, whose stop is absolute (1e-6 in metres): EIGEN was 2e-3, 3e-2 and 2e-1 off
 ! in dG/dz*h^2 at h = 10, 100, 1000 m, EIGENE_DIRECT 2e-9 (measured, probes of validation-runs/fs-speedups/linton_band).
-! PIDCOCK and EIGEN are no longer used with FIELD; the ladder of FINGREEN3D_R without FIELD is unchanged.
+! PIDCOCK, EIGENE and EIGEN are no longer called by FINGREEN3D_R (December 2026); they stay for the tests.
 ! RHP is the R/h of the choice (RR_DECIDE or RR), RR the distance at which the series is evaluated.
 
       SUBROUTINE FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
@@ -302,35 +281,6 @@
 
       END SUBROUTINE FIELD_SERIES
 
-!!-------------------------------------------------------------------------------!!
-!       The field ladder of the first-order dipole kernel                         !
-!!-------------------------------------------------------------------------------!!
-! FIELD_SERIES as it was before the change of December 2026 (development_2 c5235d1), for the field mode of the dipole
-! kernel (GREEN_WAVE_NN in DipoleIntgr.f90), the one first-order user of FIELD: first-order results stay as they were, to
-! the bit. LINTON up to R/h = 0.05 (nu*h <= VHLIN), PIDCOCK with Limes from 0.0005 to 0.05 above it, EIGENE_DIRECT with
-! the stop 1e-12 up to 0.5, EIGEN above. The faults FIELD_SERIES now avoids (PIDCOCK above nu*h = 50, the absolute stop
-! of EIGEN) stay here; see FIELD_SERIES.
-
-      SUBROUTINE FIELD_SERIES_DIPOLE(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-!DIR$ ATTRIBUTES NOINLINE :: FIELD_SERIES_DIPOLE
-
-        IMPLICIT NONE
-        INTEGER,INTENT(IN):: NK
-        REAL*8,INTENT(IN):: RR,RHP,ZF,ZP,V,WK,WVN(1:NK),H
-        COMPLEX*16,INTENT(OUT):: FG(3)
-        REAL*8,PARAMETER:: RLIN_FIELD=0.05D0, STOP_BEFORE=1.D-12
-
-        IF (RHP.LT.0.0005D0.OR.(RHP.LT.RLIN_FIELD.AND.V*H.LE.VHLIN)) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
-        ELSEIF (RHP.LT.0.05D0) THEN
-          CALL PIDCOCK(RR,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSEIF (RHP.LT.0.5D0) THEN
-          CALL EIGENE_DIRECT(RR,ZF,ZP,WK,WVN,NK,H,FG,STOP_BEFORE)
-        ELSE
-          CALL EIGEN(RR,ZF,ZP,WK,WVN,NK,H,FG)
-        ENDIF
-
-      END SUBROUTINE FIELD_SERIES_DIPOLE
 
 !!-------------------------------------------------------------------------------!!
 !       LINTON run in units of the depth                                          !
@@ -662,7 +612,7 @@
          REAL*8 SR,SR1,DSRR,DSRZ,DSR1R,DSR1Z
          REAL*8 ZFH,ZPH,TWOKMH,CKZF,CKZP,SKZF
          REAL*8,INTENT(IN)::R,ZF,ZP,H,WK,WVN(1:NK)
-         REAL*8,INTENT(IN),OPTIONAL:: STOP_TOL     ! TOL in place of 1e-8 (1e-12 for FIELD_SERIES_DIPOLE)
+         REAL*8,INTENT(IN),OPTIONAL:: STOP_TOL     ! TOL in place of 1e-8
          REAL*8 TOL
 
          COMPLEX*16,INTENT(OUT):: GRN(3)
