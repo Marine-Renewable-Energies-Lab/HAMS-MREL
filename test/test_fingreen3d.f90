@@ -23,13 +23,14 @@
 !>     at other frequencies, depths, points and distances.
 module test_fingreen3d
   use testdrive, only : new_unittest, unittest_type, error_type, check
-  use FinGreen3D_Open, only : FINGREEN3D, FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT, EIGEN, ERFCC
+  use FinGreen3D_Open, only : DEEP_NUH, FINGREEN3D, FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT, EIGEN, ERFCC
   use FinGrnExtSubs, only : ERF_SERIES => ERROR
   use direct_sum_green_mod, only : direct_sum_green
+  use INFG3D_Open, only : INFGREEN3D
   use Const_mod, only : GRAV => G
   implicit none
   private
-  public :: collect_fingreen3d
+  public :: collect_fingreen3d, collect_deep_water_switch
 
   integer, parameter :: NK = 200
   real(8), parameter :: OMEGAS(3) = [0.3d0, 0.8d0, 1.5d0]
@@ -67,6 +68,12 @@ contains
       new_unittest("erfc_matches_series", test_erfc), &
       new_unittest("eigene_cache_history_free", test_eigene_cache) ]
   end subroutine collect_fingreen3d
+
+  !> DEEP_NUH is module state read by every FINGREEN3D call, so its test runs in a serial suite of its own.
+  subroutine collect_deep_water_switch(testsuite)
+    type(unittest_type), allocatable, intent(out) :: testsuite(:)
+    testsuite = [ new_unittest("deep_water_switch", test_deep_switch) ]
+  end subroutine collect_deep_water_switch
 
   subroutine test_selfterm_continuity(error)
     type(error_type), allocatable, intent(out) :: error
@@ -462,6 +469,40 @@ contains
       end do
     end do
   end subroutine test_reciprocal_xyz
+
+  !> Deep_water_switch: with DEEP_NUH = 20, FINGREEN3D at nu*h >= 20 returns INFGREEN3D exactly, including the reciprocal
+  !> output (the swapped call) and both FLAG values; below 20, and with the switch off, the finite-depth series is unchanged.
+  subroutine test_deep_switch(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: H = 200d0, NUHX(4) = [5d0, 19.99d0, 20d0, 45d0]
+    real(8), parameter :: XA(2) = [3d0, 25d0], YA(2) = [-1d0, 40d0], ZA(2) = [-4d0, -150d0]
+    real(8), parameter :: XB(2) = [1d0, -30d0], YB(2) = [2d0, 10d0], ZB(2) = [-9d0, -20d0]
+    real(8) :: WVN(NK), V
+    complex(8) :: g0(4), g(4), gp(4), gi(4), gs(4)
+    integer :: i, k, f
+    character(len=100) :: msg
+    do k = 1, size(NUHX)
+      call set_frequency(NUHX(k), H, V, WVN)
+      do i = 1, size(XA)
+        do f = 0, 1
+          DEEP_NUH = 0d0
+          call FINGREEN3D(XA(i), XB(i), YA(i), YB(i), ZA(i), ZB(i), V, WVN, NK, H, g0, f)
+          DEEP_NUH = 20d0
+          call FINGREEN3D(XA(i), XB(i), YA(i), YB(i), ZA(i), ZB(i), V, WVN, NK, H, g, f, GRNP=gp)
+          DEEP_NUH = 0d0
+          write(msg, '(A,F6.2,A,I0,A,I0)') "nu*h ", NUHX(k), ", pair ", i, ", flag ", f
+          if (NUHX(k) >= 20d0) then
+            call INFGREEN3D(XA(i), XB(i), YA(i), YB(i), ZA(i), ZB(i), V, gi, f)
+            call INFGREEN3D(XB(i), XA(i), YB(i), YA(i), ZB(i), ZA(i), V, gs, f)
+            call check(error, all(g == gi) .and. all(gp == gs), "switched call is not INFGREEN3D, "//trim(msg))
+          else
+            call check(error, all(g == g0), "finite-depth output changed below the switch, "//trim(msg))
+          end if
+          if (allocated(error)) return
+        end do
+      end do
+    end do
+  end subroutine test_deep_switch
 
   !> ERFCC against the series of ERROR it replaces (1 - erf), and against reference values for large x where 1 - erf
   !> has no relative accuracy left (erfc(5), erfc(10), erfc(26), from the continued fraction).

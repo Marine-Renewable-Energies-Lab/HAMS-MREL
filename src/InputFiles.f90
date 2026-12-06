@@ -49,7 +49,8 @@ module IO
         use Body_mod
         use WaveDyn_mod
         use FieldOutput_mod
-      
+        use FinGreen3D_Open, only: DEEP_NUH
+
         implicit none
         character(len=*), intent(in) :: dir
         logical, intent(out) :: success
@@ -196,6 +197,26 @@ module IO
                 print*, 'Warning: ISOLV must be 1 or 2. Using default (1 = direct LU).'
                 ISOLV = 1
             end if
+        else
+            if (err == 0) backspace(1)
+        end if
+
+        ! Optional Deep_water_switch line (after Solver_type, if any): in finite depth, the deep-water Green function
+        ! is used at frequencies with nu*h = omega^2 h / g at or above this value (0 or absent: never). See DEEP_NUH.
+        DEEP_NUH = 0.d0
+        read(1, '(A)', IOSTAT=err) line
+        if (err == 0 .and. index(line, "Deep_water_switch") > 0) then
+            IPOS = index(line, "Deep_water_switch") + len("Deep_water_switch")
+            ICOM = index(line, "#")
+            if (ICOM == 0) ICOM = len(line) + 1
+            I = scan(line(IPOS:ICOM-1), "+-.0123456789")
+            err = 1
+            if (I > 0) read(line(IPOS+I-1:ICOM-1), *, IOSTAT=err) DEEP_NUH
+            if (err /= 0 .or. DEEP_NUH < 0.d0) then
+                print*, 'Warning: could not read a non-negative Deep_water_switch value. The switch is off.'
+                DEEP_NUH = 0.d0
+            end if
+            err = 0
         else
             if (err == 0) backspace(1)
         end if

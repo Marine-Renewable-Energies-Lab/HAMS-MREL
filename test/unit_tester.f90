@@ -7,7 +7,7 @@ program unit_tester
 
     ! Tests imports (add only collect functions)
     use test_suite2, only : collect_suite2
-    use test_fingreen3d, only : collect_fingreen3d
+    use test_fingreen3d, only : collect_fingreen3d, collect_deep_water_switch
     use test_infgreen3d, only : collect_infgreen3d
     use test_iterative_solvers, only : collect_iterative_solvers
     use test_create_directory, only : collect_create_directory
@@ -62,6 +62,7 @@ program unit_tester
     testsuites = [ &
         new_testsuite("suite2", collect_suite2), &
         new_testsuite("fingreen3d", collect_fingreen3d), &
+        new_testsuite("deep_water_switch", collect_deep_water_switch), &
         new_testsuite("infgreen3d", collect_infgreen3d), &
         new_testsuite("iterative_solvers", collect_iterative_solvers), &
         new_testsuite("create_directory", collect_create_directory), &
@@ -119,6 +120,7 @@ program unit_tester
                                      .and. testsuites(is)%name /= "generalized_modes" &
                                      .and. testsuites(is)%name /= "panel_integrals" &
                                      .and. testsuites(is)%name /= "first_order_state_serial" &
+                                     .and. testsuites(is)%name /= "deep_water_switch" &
                                      .and. testsuites(is)%name /= "waterline_field" &
                                      .and. testsuites(is)%name /= "source_velocity" &
                                      .and. testsuites(is)%name /= "control_surface_mesh" &

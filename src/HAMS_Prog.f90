@@ -97,6 +97,7 @@ program HAMS_MREL
     use SecondOrderDriver
     use QTFDriver, only: qtf_radiation_omegas, qtf_direct_omegas, qtf_nonfinite_psi, qtf_nonfinite_pairs
     use omp_lib
+    use FinGreen3D_Open, only: DEEP_NUH
 
     implicit none  
     
@@ -209,6 +210,9 @@ program HAMS_MREL
         write(*,*) ' Linear solver type:              GMRES (H-matrix accelerated)'
     else
         write(*,*) ' Linear solver type:              Direct LU'
+    end if
+    if (DEEP_NUH > 0.d0 .and. H >= 0.d0) then
+        write(*,'(A,F8.2)') '  Deep-water Green function at nu*h >= ', DEEP_NUH
     end if
     write(*,*)
 
