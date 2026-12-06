@@ -1166,7 +1166,9 @@ end subroutine test_direct_fs_field_body_only
 !> g = 9.807 to Const_mod's 9.80665): they moved by at most 1.2e-4 of the largest. Printed again for the field-mode
 !> series (perf/eigene-direct-tol: EIGENE_DIRECT from R/h = 0.03, no EIGEN or PIDCOCK in field mode): moved by at
 !> most 4.1e-4 of the largest. Printed again for the single series choice (fix/first-order-green-series: the hull
-!> matrix takes FIELD_SERIES too): moved by at most 3.9e-04 of the largest.
+!> matrix takes FIELD_SERIES too): moved by at most 3.9e-04 of the largest. Printed again for the faster finite-depth
+!> Green function (faster K0/K1, one-pass Linton quadrature, intrinsic ERFC, reciprocal hull block): moved by at most
+!> 9.9e-09 of the largest, almost all of it from the faster K0/K1.
 subroutine test_direct_fs_kernel_default(error)
   type(error_type), allocatable, intent(out) :: error
   real(8), parameter :: om(2) = [1.1d0, 0.8d0], be(2) = [0.6d0, 0.2d0]
@@ -1180,12 +1182,12 @@ subroutine test_direct_fs_kernel_default(error)
   type(pw_set), allocatable, target :: pwa(:, :)
   real(8), allocatable :: delta(:)
   complex(8), parameter :: ref(6, 2) = reshape([ &
-    (-9.27798435311445792d+003, -1.59118780322291923d+003), (-5.53061686961932719d+003, -5.60467403148449830d+003), &
-    (-9.64264096970702667d+003, 2.44170261747734367d+003), (-1.59868537777483707d+004, -1.54333864594907263d+004), &
-    (2.72201300888979677d+004, 1.61616191032375718d+003), (-5.09841966659251325d-013, -2.19853896968002894d-012), &
-    (-9.27798435311445792d+003, 1.59118780322291923d+003), (-5.53061686961932719d+003, 5.60467403148449830d+003), &
-    (-9.64264096970702667d+003, -2.44170261747734367d+003), (-1.59868537777483707d+004, 1.54333864594907263d+004), &
-    (2.72201300888979677d+004, -1.61616191032375718d+003), (-5.09841966659251325d-013, 2.19853896968002894d-012)], [6, 2])
+    (-9.27798444916558219d+003, -1.59118781893683740d+003), (-5.53061694363951847d+003, -5.60467408091307789d+003), &
+    (-9.64264103003279706d+003, 2.44170265888926042d+003), (-1.59868539830764475d+004, -1.54333865946747592d+004), &
+    (2.72201303548166907d+004, 1.61616195249005500d+003), (-5.09841987450600104d-013, -2.19853901123186899d-012), &
+    (-9.27798444916558219d+003, 1.59118781893683740d+003), (-5.53061694363951847d+003, 5.60467408091307789d+003), &
+    (-9.64264103003279706d+003, -2.44170265888926042d+003), (-1.59868539830764475d+004, 1.54333865946747592d+004), &
+    (2.72201303548166907d+004, -1.61616195249005500d+003), (-5.09841987450600104d-013, 2.19853901123186899d-012)], [6, 2])
   complex(8) :: t(6, 2), parts(6, 2, 3), xis(6, 2), parts_k(6, 2, 3), t_k(6, 2)
   integer :: pairs(4, 2), npc, mmax, nev, p, k
   real(8) :: centre(2), radius, omega
