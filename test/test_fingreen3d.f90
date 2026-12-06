@@ -16,9 +16,15 @@
 !>     the values must match the direct sum.
 !>  9. FIELD absent, FIELD, and FIELD with FIELD_DIPOLE give the same values to the bit (one series choice since
 !>     December 2026).
+!> 10. The reciprocal output (GRNP) of FINGREEN3D_R and FINGREEN3D matches the call with the two points swapped, and the
+!>     direct output is the same to the bit with and without it (December 2026).
+!> 11. ERFCC (the intrinsic erfc since December 2026) matches 1 - ERROR, and keeps its relative accuracy for large x.
+!> 12. The per-thread caches of EIGENE_DIRECT do not change its values: the same call gives the same bits after calls
+!>     at other frequencies, depths, points and distances.
 module test_fingreen3d
   use testdrive, only : new_unittest, unittest_type, error_type, check
-  use FinGreen3D_Open, only : FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT, EIGEN
+  use FinGreen3D_Open, only : FINGREEN3D, FINGREEN3D_R, LINTON_SCALED, PIDCOCK, EIGENE_DIRECT, EIGEN, ERFCC
+  use FinGrnExtSubs, only : ERF_SERIES => ERROR
   use direct_sum_green_mod, only : direct_sum_green
   use Const_mod, only : GRAV => G
   implicit none
@@ -55,7 +61,11 @@ contains
       new_unittest("field_series_choice", test_field_series_choice), &
       new_unittest("field_high_nuh_matches_direct_sum", test_field_high_nuh), &
       new_unittest("field_far_matches_direct_sum", test_field_far), &
-      new_unittest("one_series_for_all_routes", test_field_dipole_ladder) ]
+      new_unittest("one_series_for_all_routes", test_field_dipole_ladder), &
+      new_unittest("reciprocal_matches_swapped_call", test_reciprocal_r), &
+      new_unittest("reciprocal_fingreen3d_flags", test_reciprocal_xyz), &
+      new_unittest("erfc_matches_series", test_erfc), &
+      new_unittest("eigene_cache_history_free", test_eigene_cache) ]
   end subroutine collect_fingreen3d
 
   subroutine test_selfterm_continuity(error)
@@ -375,5 +385,150 @@ contains
       if (allocated(error)) return
     end do
   end subroutine test_linton_limit
+
+  !> GRNP of FINGREEN3D_R is the call with ZF and ZP swapped, over both series (LINTON with 20 and 40 terms,
+  !> EIGENE_DIRECT), with and without the Rankine terms (TAG 1, 2, 3), including R = 0 and ZF = ZP. The direct output
+  !> must not change to the bit. The two directions sum the same terms in another order, so they agree to round-off;
+  !> an adaptive split decided the other way at the AQUADF tolerance would show as up to 1e-6 of h*G (not seen).
+  subroutine test_reciprocal_r(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: NUHS(6) = [0.018d0, 1d0, 20d0, 49.9d0, 60d0, 1.5d0]
+    real(8), parameter :: RHS(8) = [0d0, 0.0006d0, 0.01d0, 0.0299d0, 0.0301d0, 0.2d0, 0.7d0, 2d0]
+    real(8), parameter :: ZFS(5) = [-0.003d0, -0.03d0, -0.3d0, -0.06d0, -0.9d0]
+    real(8), parameter :: ZPS(5) = [-0.03d0, -0.003d0, -0.5d0, -0.06d0, -0.1d0]
+    real(8), parameter :: HS(2) = [10d0, 320d0]
+    real(8) :: WVN(NK), V, H, rel, worst
+    complex(8) :: g0(3), g(3), gp(3), gs(3)
+    integer :: i, j, k, m, tag
+    character(len=200) :: msg
+    worst = 0d0
+    do m = 1, size(HS)
+      H = HS(m)
+      do i = 1, size(NUHS)
+        call set_frequency(NUHS(i), H, V, WVN)
+        do j = 1, size(RHS)
+          do k = 1, size(ZFS)
+            if (RHS(j) == 0d0 .and. ZFS(k) /= ZPS(k)) cycle      ! R = 0 only at the self point of the hull matrix
+            do tag = 1, 3
+              if (tag == 3 .and. RHS(j) == 0d0) cycle
+              call FINGREEN3D_R(RHS(j)*H, ZFS(k)*H, ZPS(k)*H, V, WVN, NK, H, g0, tag)
+              call FINGREEN3D_R(RHS(j)*H, ZFS(k)*H, ZPS(k)*H, V, WVN, NK, H, g, tag, GRNP=gp)
+              call FINGREEN3D_R(RHS(j)*H, ZPS(k)*H, ZFS(k)*H, V, WVN, NK, H, gs, tag)
+              rel = maxval(abs(gp - gs))/maxval(abs(gs))
+              worst = max(worst, rel)
+              write(msg, '(A,F6.1,A,F7.4,A,2F7.3,A,I0,A,F6.1,A,ES9.2,L2)') "nu*h = ", NUHS(i), ", R/h = ", RHS(j), &
+                ", z/h = ", ZFS(k), ZPS(k), ", tag ", tag, ", h = ", H, ": reciprocal off by ", rel, all(g == g0)
+              call check(error, all(g == g0), "direct output changed with GRNP, "//trim(msg))
+              if (allocated(error)) return
+              call check(error, rel < 1d-10, trim(msg))
+              if (allocated(error)) return
+            end do
+          end do
+        end do
+      end do
+    end do
+    print '(A,ES9.2)', "    reciprocal_matches_swapped_call: largest relative difference ", worst
+  end subroutine test_reciprocal_r
+
+  !> FINGREEN3D with GRNP and FLAGP: GRNP is the call FINGREEN3D(XP,XF,YP,YF,ZP,ZF,...,FLAGP), the horizontal
+  !> derivatives included, for each pair of flags.
+  subroutine test_reciprocal_xyz(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: H = 200d0
+    real(8), parameter :: XA(3) = [3d0, -0.5d0, 25d0], YA(3) = [-1d0, 0.2d0, 40d0], ZA(3) = [-4d0, -12d0, -150d0]
+    real(8), parameter :: XB(3) = [1d0, -0.4d0, -30d0], YB(3) = [2d0, 0.25d0, 10d0], ZB(3) = [-9d0, -12d0, -20d0]
+    real(8), parameter :: NUHX(3) = [0.5d0, 20d0, 60d0]
+    real(8) :: WVN(NK), V, rel
+    complex(8) :: g0(4), g(4), gp(4), gs(4)
+    integer :: i, k, fa, fb
+    character(len=120) :: msg
+    do k = 1, 3
+      call set_frequency(NUHX(k), H, V, WVN)
+      do i = 1, size(XA)
+        do fa = 0, 1
+          do fb = 0, 1
+            call FINGREEN3D(XA(i), XB(i), YA(i), YB(i), ZA(i), ZB(i), V, WVN, NK, H, g0, fa)
+            call FINGREEN3D(XA(i), XB(i), YA(i), YB(i), ZA(i), ZB(i), V, WVN, NK, H, g, fa, GRNP=gp, FLAGP=fb)
+            call FINGREEN3D(XB(i), XA(i), YB(i), YA(i), ZB(i), ZA(i), V, WVN, NK, H, gs, fb)
+            rel = maxval(abs(gp - gs))/maxval(abs(gs))
+            write(msg, '(A,I0,A,I0,A,2I2,A,ES9.2)') "frequency ", k, ", pair ", i, ", flags", fa, fb, &
+              ": reciprocal off by ", rel
+            call check(error, all(g == g0), "direct output changed, "//trim(msg))
+            if (allocated(error)) return
+            call check(error, rel < 1d-10, trim(msg))
+            if (allocated(error)) return
+          end do
+        end do
+      end do
+    end do
+  end subroutine test_reciprocal_xyz
+
+  !> ERFCC against the series of ERROR it replaces (1 - erf), and against reference values for large x where 1 - erf
+  !> has no relative accuracy left (erfc(5), erfc(10), erfc(26), from the continued fraction).
+  subroutine test_erfc(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8) :: x, e, d
+    integer :: i
+    character(len=100) :: msg
+    do i = -300, 300
+      x = i*0.01d0
+      call ERF_SERIES(x, e)
+      d = abs(ERFCC(x) - (1d0 - e))
+      write(msg, '(A,F6.2,A,ES9.2)') "erfc differs from 1 - ERROR at x = ", x, " by ", d
+      call check(error, d < 2d-15, trim(msg))
+      if (allocated(error)) return
+    end do
+    call check(error, abs(ERFCC(5d0)/1.5374597944280349d-12 - 1d0) < 1d-14, "erfc(5)")
+    if (allocated(error)) return
+    call check(error, abs(ERFCC(10d0)/2.0884875837625447d-45 - 1d0) < 1d-14, "erfc(10)")
+    if (allocated(error)) return
+    call check(error, abs(ERFCC(26d0)/5.6631924088561428d-296 - 1d0) < 1d-13, "erfc(26)")
+  end subroutine test_erfc
+
+  !> EIGENE_DIRECT keeps PM of each root and the cosines and sines at ZP between calls (per thread). A call must give
+  !> the same bits whatever came before: after other frequencies, depths, field points, a shorter series (large R)
+  !> that filled fewer roots, and calls with GRNP that fill the sines.
+  subroutine test_eigene_cache(error)
+    type(error_type), allocatable, intent(out) :: error
+    real(8) :: W1(NK), W2(NK), V1, V2, Z(NK)
+    complex(8) :: ref(3, 4), g(3), gp(3), refp(3)
+    integer :: n
+    ! reference values with the cache keyed on another root set (a fresh fill)
+    call set_frequency(5d0, 100d0, V1, W1)
+    call set_frequency(30d0, 100d0, V2, W2)
+    Z = W1
+    Z(NK) = Z(NK)*(1d0 + 1d-12)
+    call EIGENE_DIRECT(1d0, -1d0, -2d0, Z(1), Z, NK, 100d0, g)      ! fills the cache with another key
+    call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W1(1), W1, NK, 100d0, ref(:, 1))
+    call EIGENE_DIRECT(1d0, -1d0, -2d0, Z(1), Z, NK, 100d0, g)
+    call EIGENE_DIRECT(80d0, -10d0, -20d0, W1(1), W1, NK, 100d0, ref(:, 2))
+    call EIGENE_DIRECT(1d0, -1d0, -2d0, Z(1), Z, NK, 100d0, g)
+    call EIGENE_DIRECT(3.5d0, -10d0, -50d0, W1(1), W1, NK, 100d0, ref(:, 3))
+    call EIGENE_DIRECT(1d0, -1d0, -2d0, Z(1), Z, NK, 100d0, g)
+    call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W2(1), W2, NK, 100d0, ref(:, 4))
+    call EIGENE_DIRECT(1d0, -1d0, -2d0, Z(1), Z, NK, 100d0, g)
+    call EIGENE_DIRECT(3.5d0, -20d0, -10d0, W1(1), W1, NK, 100d0, refp)
+    do n = 1, 2
+      ! large R first: a short series, then the small R must extend the cached roots
+      call EIGENE_DIRECT(80d0, -10d0, -20d0, W1(1), W1, NK, 100d0, g)
+      call check(error, all(g == ref(:, 2)), "EIGENE_DIRECT cache: large R")
+      if (allocated(error)) return
+      call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W1(1), W1, NK, 100d0, g, GRNP=gp)
+      call check(error, all(g == ref(:, 1)), "EIGENE_DIRECT cache: small R after large R")
+      if (allocated(error)) return
+      call check(error, maxval(abs(gp - refp))/maxval(abs(refp)) < 1d-13, "EIGENE_DIRECT cache: reciprocal")
+      if (allocated(error)) return
+      call EIGENE_DIRECT(3.5d0, -10d0, -50d0, W1(1), W1, NK, 100d0, g)
+      call check(error, all(g == ref(:, 3)), "EIGENE_DIRECT cache: other ZP")
+      if (allocated(error)) return
+      call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W2(1), W2, NK, 100d0, g)
+      call check(error, all(g == ref(:, 4)), "EIGENE_DIRECT cache: other frequency")
+      if (allocated(error)) return
+      call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W1(1), W1, NK, 50d0, g)   ! other depth, same roots: refilled
+      call EIGENE_DIRECT(3.5d0, -10d0, -20d0, W1(1), W1, NK, 100d0, g)
+      call check(error, all(g == ref(:, 1)), "EIGENE_DIRECT cache: after another depth")
+      if (allocated(error)) return
+    end do
+  end subroutine test_eigene_cache
 
 end module test_fingreen3d

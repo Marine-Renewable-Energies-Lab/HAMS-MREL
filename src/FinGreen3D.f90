@@ -11,6 +11,15 @@
 
       ! Limit of nu*h for LINTON, shared by the ladders of FINGREEN3D_R and FIELD_SERIES, see FINGREEN3D_R
       REAL*8,PARAMETER,PRIVATE:: VHLIN=50.D0
+
+      ! Per-thread caches of EIGENE_DIRECT (December 2026): PM(I) of each root, which depends only on the roots and h
+      ! (one frequency), and COS, SIN(KM*(ZP+H)) of the point ZP, which the hull loops (CALGREEN) hold fixed over the
+      ! inner loop. Filled as the series reaches further roots; the values are those computed in place before.
+      ! Keyed on NK, H and three roots, and for the cosines on ZP too.
+      REAL*8,ALLOCATABLE,PRIVATE,SAVE:: ED_PM(:),ED_CP(:),ED_SP(:)
+      REAL*8,PRIVATE,SAVE:: ED_KEY(4)=0.D0,ED_ZP=0.D0
+      INTEGER,PRIVATE,SAVE:: ED_NK=-1,ED_NPM=0,ED_NCP=0,ED_NSP=0
+!$OMP THREADPRIVATE(ED_PM,ED_CP,ED_SP,ED_KEY,ED_ZP,ED_NK,ED_NPM,ED_NCP,ED_NSP)
    
       CONTAINS
 ! ==================================================================================
@@ -82,7 +91,7 @@
 !                      Level-1 (Top-level) driver subroutine                      !
 !!-------------------------------------------------------------------------------!!
 
-      SUBROUTINE FINGREEN3D(XF,XP,YF,YP,ZF,ZP,V,WVN,NK,H,GRN,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE)
+      SUBROUTINE FINGREEN3D(XF,XP,YF,YP,ZF,ZP,V,WVN,NK,H,GRN,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE,GRNP,FLAGP)
 
       INTEGER,INTENT(IN):: NK,FLAG
       REAL*8,INTENT(IN),OPTIONAL:: RR_DECIDE                       ! Horizontal distance at which the series is chosen, see FINGREEN3D_R
@@ -91,7 +100,12 @@
       REAL*8 R,R1,RR,XPQ,YPQ,ZPQ
       REAL*8,INTENT(IN):: XF,XP,YF,YP,ZF,ZP,V,WVN(1:NK),H
       COMPLEX*16,INTENT(OUT):: GRN(4)
-      COMPLEX*16 FG(3)
+      ! GRNP: the result of the reciprocal call, FINGREEN3D(XP,XF,YP,YF,ZP,ZF,...) with the same FLAG, from the same
+      ! series evaluation (see LINTON and EIGENE_DIRECT). Only for 0 < V (finite frequency); the pair costs about one call.
+      COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(4)
+      INTEGER,INTENT(IN),OPTIONAL:: FLAGP                          ! FLAG of the reciprocal call, FLAG if absent
+      INTEGER FLAGB
+      COMPLEX*16 FG(3),FGP(3)
          
 ! Initialize parameters based on the inputs
 !     
@@ -114,7 +128,33 @@
 
         ELSE
             
-          CALL FINGREEN3D_R(RR,ZF,ZP,V,WVN,NK,H,FG,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE)
+          IF (PRESENT(GRNP)) THEN
+            FLAGB=FLAG
+            IF (PRESENT(FLAGP)) FLAGB=FLAGP
+            CALL FINGREEN3D_R(RR,ZF,ZP,V,WVN,NK,H,FG,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE,FGP)
+            ! FINGREEN3D_R adds no Rankine terms for FLAG 0 and 1 (its TAG 1 and 0 add nothing), so FGP holds for FLAGB too
+            ! The reciprocal call has XF-XP, YF-YP of the other sign, ZF+ZP and the distances unchanged.
+            GRNP(:)=CMPLX(0.D0,0.D0)
+            IF(RR.GT.1.E-6) THEN
+            GRNP(2)=FGP(2)*(-XPQ)/RR
+            GRNP(3)=FGP(2)*(-YPQ)/RR
+            ENDIF
+            GRNP(1)=FGP(1)
+            GRNP(4)=FGP(3)
+            IF (FLAGB.EQ.1) THEN
+            GRNP(1)=GRNP(1)+1.D0/R1
+            GRNP(2)=GRNP(2)-(-XPQ)/R1**3
+            GRNP(3)=GRNP(3)-(-YPQ)/R1**3
+            GRNP(4)=GRNP(4)-ZPQ/R1**3
+            ELSE
+            GRNP(1)=GRNP(1)+(1.D0/R1+1.D0/R)
+            GRNP(2)=GRNP(2)-((-XPQ)/R1**3+(-XPQ)/R**3)
+            GRNP(3)=GRNP(3)-((-YPQ)/R1**3+(-YPQ)/R**3)
+            GRNP(4)=GRNP(4)-(ZPQ/R1**3+(ZP-ZF)/R**3)
+            ENDIF
+          ELSE
+            CALL FINGREEN3D_R(RR,ZF,ZP,V,WVN,NK,H,FG,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE)
+          ENDIF
           
           IF(RR.GT.1.E-6) THEN
           GRN(2)=FG(2)*XPQ/RR
@@ -164,7 +204,7 @@
 !                      Level-1 (Top-level) driver subroutine                      !
 !!-------------------------------------------------------------------------------!!
 
-      SUBROUTINE FINGREEN3D_R(RR,ZF,ZP,V,WVN,NK,H,GRN,TAG,RR_DECIDE,FIELD,FIELD_DIPOLE)
+      SUBROUTINE FINGREEN3D_R(RR,ZF,ZP,V,WVN,NK,H,GRN,TAG,RR_DECIDE,FIELD,FIELD_DIPOLE,GRNP)
 
         IMPLICIT NONE
         INTEGER TAG,NK
@@ -173,7 +213,8 @@
         REAL*8 R,R1,RR,ZPQ,PI4,RHP,WK
         REAL*8,INTENT(IN)::ZF,ZP,V,WVN(1:NK),H
         COMPLEX*16,INTENT(OUT):: GRN(3)
-        COMPLEX*16 FG(3)
+        COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(3)              ! the result of FINGREEN3D_R(RR,ZP,ZF,...), same TAG
+        COMPLEX*16 FG(3),FGP(3)
 
         DATA  PI4 /12.56637061435917D0/
          
@@ -200,7 +241,24 @@
 ! points near the bottom (up to 1e-2) and EIGEN from R/h = 0.5 with its absolute stop of 1e-6 (up to 0.16 at nu*h =
 ! 1.5). FIELD_SERIES is within 1.1e-7 of that sum over the same grid, nu*h = 0.02 to 100 (validation-runs/green-speed,
 ! gdump.f90 and gref.py). FIELD and FIELD_DIPOLE are kept in the interface and no longer change the choice.
-        CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
+        IF (PRESENT(GRNP)) THEN
+          CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG,FGP)
+          GRNP(:)=DCMPLX(0.D0,0.D0)
+          IF(RR.NE.0.0D0) GRNP(2)=FGP(2)
+          GRNP(1)=FGP(1)
+          GRNP(3)=FGP(3)
+          IF (TAG.EQ.2) THEN
+          GRNP(1)=GRNP(1)+1.D0/R1
+          GRNP(2)=GRNP(2)-RR/R1**3
+          GRNP(3)=GRNP(3)-ZPQ/R1**3
+          ELSEIF (TAG.EQ.3) THEN
+          GRNP(1)=GRNP(1)+(1.D0/R1+1.D0/R)
+          GRNP(2)=GRNP(2)-(RR/R1**3+RR/R**3)
+          GRNP(3)=GRNP(3)-(ZPQ/R1**3+(ZP-ZF)/R**3)
+          ENDIF
+        ELSE
+          CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
+        ENDIF
         
 ! Post-process the Green function's value
 ! if R=0, the value of its derivative with respect to R should be zero
@@ -262,22 +320,23 @@
 ! PIDCOCK, EIGENE and EIGEN are no longer called by FINGREEN3D_R (December 2026); they stay for the tests.
 ! RHP is the R/h of the choice (RR_DECIDE or RR), RR the distance at which the series is evaluated.
 
-      SUBROUTINE FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
+      SUBROUTINE FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG,FGP)
 !DIR$ ATTRIBUTES NOINLINE :: FIELD_SERIES
 
         IMPLICIT NONE
         INTEGER,INTENT(IN):: NK
         REAL*8,INTENT(IN):: RR,RHP,ZF,ZP,V,WK,WVN(1:NK),H
         COMPLEX*16,INTENT(OUT):: FG(3)
+        COMPLEX*16,INTENT(OUT),OPTIONAL:: FGP(3)                ! the series with ZF and ZP swapped
         REAL*8,PARAMETER:: RLIN_FIELD=0.03D0
         INTEGER,PARAMETER:: NT_HIGH_NUH=40
 
         IF (RHP.LT.RLIN_FIELD.AND.V*H.LE.VHLIN) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
+          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG,GRNP=FGP)
         ELSEIF (RHP.LT.RLIN_FIELD) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG,NTERM=NT_HIGH_NUH)
+          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG,NTERM=NT_HIGH_NUH,GRNP=FGP)
         ELSE
-          CALL EIGENE_DIRECT(RR,ZF,ZP,WK,WVN,NK,H,FG)
+          CALL EIGENE_DIRECT(RR,ZF,ZP,WK,WVN,NK,H,FG,GRNP=FGP)
         ENDIF
 
       END SUBROUTINE FIELD_SERIES
@@ -292,20 +351,26 @@
 ! dG/dz*h^2 are the same at every depth, within 3e-5, 4e-4 and 1.1e-3 of a direct sum of
 ! the eigenfunction series up to nu*h = 50.
 
-      SUBROUTINE LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,GRN,NTERM)
+      SUBROUTINE LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,GRN,NTERM,GRNP)
 
         IMPLICIT NONE
         INTEGER,INTENT(IN):: NK
         REAL*8,INTENT(IN):: RR,ZF,ZP,V,WVN(NK),H
         COMPLEX*16,INTENT(OUT):: GRN(3)
         INTEGER,INTENT(IN),OPTIONAL:: NTERM
+        COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(3)               ! ZF and ZP swapped, see LINTON
         REAL*8 WVNH(NK)
 
         WVNH=WVN*H
-        CALL LINTON(RR/H,ZF/H,ZP/H,V*H,WVNH(1),WVNH,NK,1.D0,GRN,NTERM)
+        CALL LINTON(RR/H,ZF/H,ZP/H,V*H,WVNH(1),WVNH,NK,1.D0,GRN,NTERM,GRNP)
         GRN(1)=GRN(1)/H
         GRN(2)=GRN(2)/H**2
         GRN(3)=GRN(3)/H**2
+        IF (PRESENT(GRNP)) THEN
+          GRNP(1)=GRNP(1)/H
+          GRNP(2)=GRNP(2)/H**2
+          GRNP(3)=GRNP(3)/H**2
+        ENDIF
 
       END SUBROUTINE LINTON_SCALED
 
@@ -603,28 +668,52 @@
 !       terms than 1e-12 (test_fingreen3d, field_eigene_matches_direct_sum).
 ! ==================================================================================
 
-        SUBROUTINE EIGENE_DIRECT(R,ZF,ZP,WK,WVN,NK,H,GRN,STOP_TOL)
+        SUBROUTINE EIGENE_DIRECT(R,ZF,ZP,WK,WVN,NK,H,GRN,STOP_TOL,GRNP)
 
          IMPLICIT  NONE
 
          INTEGER I,NK
          REAL*8 J0,J1,Y0,Y1,K0,K1
-         REAL*8 PI,KM,PM,SG,SGR,SGZ
+         REAL*8 PI,KM,PM,SG,SGR,SGZ,SGB,SGRB,SGZB
          REAL*8 SR,SR1,DSRR,DSRZ,DSR1R,DSR1Z
-         REAL*8 ZFH,ZPH,TWOKMH,CKZF,CKZP,SKZF
+         REAL*8 ZFH,ZPH,TWOKMH,CKZF,CKZP,SKZF,SKZP
          REAL*8,INTENT(IN)::R,ZF,ZP,H,WK,WVN(1:NK)
          REAL*8,INTENT(IN),OPTIONAL:: STOP_TOL     ! TOL in place of 1e-8
          REAL*8 TOL
+         LOGICAL RECIP,DONEA,DONEB
 
          COMPLEX*16,INTENT(OUT):: GRN(3)
-         COMPLEX*16 CI,P0,DP0,NM0
+         ! GRNP: the result of EIGENE_DIRECT(R,ZP,ZF,...), for the reciprocal panel pair, with its own sums (products
+         ! in the order of that call) and its own stop test
+         COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(3)
+         COMPLEX*16 CI,P0,DP0,NM0,P0P,DP0P
 
          DATA  PI,CI/3.141592653589793d0,(0.D0,1.0D0)/
 
          TOL=1.D-8
          IF (PRESENT(STOP_TOL)) TOL=STOP_TOL
+         RECIP=PRESENT(GRNP)
          ZFH = ZF + H
          ZPH = ZP + H
+
+! the caches of PM and of the cosines at ZP (see the module header)
+         IF (NK.NE.ED_NK.OR.H.NE.ED_KEY(1).OR.WVN(1).NE.ED_KEY(2).OR.WVN(MIN(2,NK)).NE.ED_KEY(3)   &
+             .OR.WVN(NK).NE.ED_KEY(4)) THEN
+           IF (ALLOCATED(ED_PM)) THEN
+             IF (SIZE(ED_PM).LT.NK) DEALLOCATE(ED_PM,ED_CP,ED_SP)
+           ENDIF
+           IF (.NOT.ALLOCATED(ED_PM)) ALLOCATE(ED_PM(NK),ED_CP(NK),ED_SP(NK))
+           ED_NK=NK
+           ED_KEY=(/H,WVN(1),WVN(MIN(2,NK)),WVN(NK)/)
+           ED_NPM=1
+           ED_NCP=1
+           ED_NSP=1
+           ED_ZP=ZP
+         ELSEIF (ZP.NE.ED_ZP) THEN
+           ED_NCP=1
+           ED_NSP=1
+           ED_ZP=ZP
+         ENDIF
 
 ! the propagating mode, as in EIGENE
          NM0=H/2.D0*(1.D0+DSINH(2.D0*WK*H)/(2.D0*WK*H))
@@ -636,29 +725,63 @@
          GRN(1)=P0*(CI*J0-Y0)
          GRN(2)=-WK*P0*(CI*J1-Y1)
          GRN(3)=WK*DP0*(CI*J0-Y0)
+         IF (RECIP) THEN
+           P0P=PI/NM0*DCOSH(WK*ZPH)*DCOSH(WK*ZFH)
+           DP0P=PI/NM0*DSINH(WK*ZPH)*DCOSH(WK*ZFH)
+           GRNP(1)=P0P*(CI*J0-Y0)
+           GRNP(2)=-WK*P0P*(CI*J1-Y1)
+           GRNP(3)=WK*DP0P*(CI*J0-Y0)
+         ENDIF
 
 ! the evanescent modes, summed directly
          SG=0.D0
          SGR=0.D0
          SGZ=0.D0
+         SGB=0.D0
+         SGRB=0.D0
+         SGZB=0.D0
+         DONEA=.FALSE.
+         DONEB=.NOT.RECIP
 
          DO I=2,NK
 
          KM=WVN(I)
-         TWOKMH = 2.D0*KM*H
-         PM = 4.D0/(1.D0+DSIN(TWOKMH)/TWOKMH)/H
+         IF (I.GT.ED_NPM) THEN
+           TWOKMH = 2.D0*KM*H
+           ED_PM(I) = 4.D0/(1.D0+DSIN(TWOKMH)/TWOKMH)/H
+           ED_NPM=I
+         ENDIF
+         PM=ED_PM(I)
+         IF (I.GT.ED_NCP) THEN
+           ED_CP(I) = DCOS(KM*ZPH)
+           ED_NCP=I
+         ENDIF
 
          CALL FAST_K01(KM*R,K0,K1)
 
          CKZF = DCOS(KM*ZFH)
-         CKZP = DCOS(KM*ZPH)
+         CKZP = ED_CP(I)
          SKZF = DSIN(KM*ZFH)
 
-         SG = SG + PM*K0*CKZF*CKZP
-         SGR = SGR - PM*KM*K1*CKZF*CKZP
-         SGZ = SGZ - PM*KM*K0*SKZF*CKZP
+         IF (.NOT.DONEA) THEN
+           SG = SG + PM*K0*CKZF*CKZP
+           SGR = SGR - PM*KM*K1*CKZF*CKZP
+           SGZ = SGZ - PM*KM*K0*SKZF*CKZP
+           IF (PM*K0.LT.TOL*DABS(SG).AND.PM*KM*K1.LT.TOL*DABS(SGR).AND.PM*KM*K0.LT.TOL*DABS(SGZ)) DONEA=.TRUE.
+         ENDIF
+         IF (.NOT.DONEB) THEN
+           IF (I.GT.ED_NSP) THEN
+             ED_SP(I) = DSIN(KM*ZPH)
+             ED_NSP=I
+           ENDIF
+           SKZP = ED_SP(I)
+           SGB = SGB + PM*K0*CKZP*CKZF
+           SGRB = SGRB - PM*KM*K1*CKZP*CKZF
+           SGZB = SGZB - PM*KM*K0*SKZP*CKZF
+           IF (PM*K0.LT.TOL*DABS(SGB).AND.PM*KM*K1.LT.TOL*DABS(SGRB).AND.PM*KM*K0.LT.TOL*DABS(SGZB)) DONEB=.TRUE.
+         ENDIF
 
-         IF (PM*K0.LT.TOL*DABS(SG).AND.PM*KM*K1.LT.TOL*DABS(SGR).AND.PM*KM*K0.LT.TOL*DABS(SGZ)) EXIT
+         IF (DONEA.AND.DONEB) EXIT
 
          ENDDO
 
@@ -678,6 +801,16 @@
          GRN(1)=GRN(1)-(1.D0/SR+1.D0/SR1)
          GRN(2)=GRN(2)+(DSRR/SR**2+DSR1R/SR1**2)
          GRN(3)=GRN(3)+(DSRZ/SR**2+DSR1Z/SR1**2)
+
+         IF (RECIP) THEN
+           ! SR and SR1 of the swapped call are the same; its DSRZ is -DSRZ
+           GRNP(1)= GRNP(1)+SGB
+           GRNP(2)= GRNP(2)+SGRB
+           GRNP(3)= GRNP(3)+SGZB
+           GRNP(1)=GRNP(1)-(1.D0/SR+1.D0/SR1)
+           GRNP(2)=GRNP(2)+(DSRR/SR**2+DSR1R/SR1**2)
+           GRNP(3)=GRNP(3)+((-DSRZ)/SR**2+DSR1Z/SR1**2)
+         ENDIF
 
         RETURN
         END SUBROUTINE EIGENE_DIRECT
@@ -887,20 +1020,26 @@
 !
 ! ==================================================================================     
        
-        SUBROUTINE LINTON(R,ZF,ZP,V,WK,WVNO,NK,H,GRN,NTERM)
+        SUBROUTINE LINTON(R,ZF,ZP,V,WK,WVNO,NK,H,GRN,NTERM,GRNP)
 
          IMPLICIT  NONE
 
          INTEGER NK,NT,I,FLAG
          REAL*8 PA,A,PI,EPS,SQPI
          REAL*8 SR,SR1,SR2,DSRR,DSRZ,DSR1R,DSR1Z,DSR2R,DSR2Z
-         REAL*8 RO(4),DROR(4),DROZ(4),ERRSUM(3),BJ0,BJ1
-         REAL*8 COF(NK),DCOF(NK),P0,DP0
+         REAL*8 RO(4),DROR(4),DROZ(4),DROZP(4),ERRSUM(4),BJ0,BJ1,VAL(4)
+         REAL*8 COF(NK),DCOF(NK),P0,DP0,P0P,DP0P
+         REAL*8 EFRO,DEFRO,EFS,DEFS,EFS1,DEFS1
          REAL*8,INTENT(IN)::R,ZF,ZP,H,V,WK,WVNO(NK)
          COMPLEX*16,INTENT(OUT):: GRN(3)
          INTEGER,INTENT(IN),OPTIONAL:: NTERM            ! terms of the evanescent sum, 20 if absent (40 in FIELD_SERIES above nu*h = 50)
-         COMPLEX*16 KM,RM(3),CI
-         REAL*8 AQ3(3)
+         ! GRNP: the result of the call with ZF and ZP swapped, LINTON(R,ZP,ZF,...), for the reciprocal panel pair:
+         ! G and dG/dR are those of GRN (G is symmetric in ZF, ZP), GRNP(3) = dG/dZP. Each direction keeps its own sums
+         ! and stop tests, as its own call would.
+         COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(3)
+         COMPLEX*16 KM,RM(4),CI,CF,CP,SF,SP,FAC
+         REAL*8 AQ3(4)
+         LOGICAL RECIP,DONEA,DONEB
 !         REAL*8,EXTERNAL:: ERFCC,DERFCC,AQUADF,G3,G1,G2,FAC,F2
 !         COMPLEX*16,EXTERNAL::NM
        
@@ -908,6 +1047,7 @@
         DATA CI/(0.0D0, 1.0D0)/
         
         SQPI=DSQRT(PI)
+        RECIP=PRESENT(GRNP)
    
 !----------------------------------------------------------------------------- 
 !  I. Optimal selection of the parameter A
@@ -947,6 +1087,14 @@
          SR2=DSQRT(R**2+(ZF+ZP)**2)
          
          CALL RCHI(R,ZF,ZP,H,RO,DROR,DROZ)
+         IF (RECIP) THEN
+           ! d RO(I)/d ZP, with d VAL(I)/d ZP = (-1, -1, 1, 1)
+           CALL CHI(ZF,ZP,H,VAL)
+           DROZP(1)=-VAL(1)/RO(1)
+           DROZP(2)=-VAL(2)/RO(2)
+           DROZP(3)= VAL(3)/RO(3)
+           DROZP(4)= VAL(4)/RO(4)
+         ENDIF
          
          DSRR=R/SR
          DSRZ=(ZF-ZP)/SR
@@ -966,6 +1114,12 @@
          CALL COEF(R,PA,A,NT,WVNO,WK,COF)
          CALL DCOEF(R,PA,A,NT,WVNO,WK,DCOF)
          CALL WAVE_DEPTH_FACTORS(WK,H,ZF,ZP,P0,DP0)
+         IF (RECIP) THEN
+           GRNP(:) = (0.0D0, 0.0D0)
+           CALL WAVE_DEPTH_FACTORS(WK,H,ZP,ZF,P0P,DP0P)
+         ENDIF
+         DONEA=.FALSE.
+         DONEB=.NOT.RECIP
          
          DO I=1,NT
    
@@ -974,54 +1128,81 @@
           RM(1)= -COF(1)*P0/PI
           RM(2)= -DCOF(1)*P0/PI
           RM(3)= -COF(1)*WK*DP0/PI
+          IF (RECIP) RM(4)= -COF(1)*WK*DP0P/PI
          ELSE
           KM=WVNO(I)
-          RM(1)= -COF(I)/NM(H,KM)*CDCOS(KM*(ZF+H))*CDCOS(KM*(ZP+H))
-          RM(2)= -DCOF(I)/NM(H,KM)*CDCOS(KM*(ZF+H))*CDCOS(KM*(ZP+H))
-          RM(3)= COF(I)*KM/NM(H,KM)*CDSIN(KM*(ZF+H))*CDCOS(KM*(ZP+H))
+          CF=CDCOS(KM*(ZF+H))
+          CP=CDCOS(KM*(ZP+H))
+          FAC=NM(H,KM)
+          RM(1)= -COF(I)/FAC*CF*CP
+          RM(2)= -DCOF(I)/FAC*CF*CP
+          SF=CDSIN(KM*(ZF+H))
+          RM(3)= COF(I)*KM/FAC*SF*CP
+          IF (RECIP) THEN
+            SP=CDSIN(KM*(ZP+H))
+            RM(4)= COF(I)*KM/FAC*SP*CF
+          ENDIF
          ENDIF
          
-         GRN(1)= GRN(1)+RM(1)
-         GRN(2)= GRN(2)+RM(2)
-         GRN(3)= GRN(3)+RM(3)
-
-        
-         IF (I.GT.2.AND.CDABS(RM(1)).LT.EPS.AND.CDABS(RM(2)).LT.EPS.AND.CDABS(RM(3)).LT.EPS) THEN
-         EXIT
+         IF (.NOT.DONEA) THEN
+           GRN(1)= GRN(1)+RM(1)
+           GRN(2)= GRN(2)+RM(2)
+           GRN(3)= GRN(3)+RM(3)
+           IF (I.GT.2.AND.CDABS(RM(1)).LT.EPS.AND.CDABS(RM(2)).LT.EPS.AND.CDABS(RM(3)).LT.EPS) DONEA=.TRUE.
          ENDIF
+         IF (.NOT.DONEB) THEN
+           GRNP(1)= GRNP(1)+RM(1)
+           GRNP(2)= GRNP(2)+RM(2)
+           GRNP(3)= GRNP(3)+RM(4)
+           IF (I.GT.2.AND.CDABS(RM(1)).LT.EPS.AND.CDABS(RM(2)).LT.EPS.AND.CDABS(RM(4)).LT.EPS) DONEB=.TRUE.
+         ENDIF
+
+         IF (DONEA.AND.DONEB) EXIT
 
          ENDDO
 !
 !----------------------------------------------------------------------------- 
 !  IV. Calculating the part of Error functions 
 !----------------------------------------------------------------------------- 
+! Each erfc and its derivative once per distance (they were evaluated up to four times).
 
          ERRSUM(:)=0.D0
 
          DO I=1,4
 
-         ERRSUM(1)=ERRSUM(1)+ERFCC(RO(I)/PA)/(4.D0*PI*RO(I))         
-         ERRSUM(2)=ERRSUM(2)+(DERFCC(RO(I)/PA)/PA*DROR(I)*RO(I)-DROR(I)*ERFCC(RO(I)/PA))/(4.D0*PI*RO(I)**2)
-         ERRSUM(3)=ERRSUM(3)+(DERFCC(RO(I)/PA)/PA*DROZ(I)*RO(I)-DROZ(I)*ERFCC(RO(I)/PA))/(4.D0*PI*RO(I)**2)
+         EFRO=ERFCC(RO(I)/PA)
+         DEFRO=DERFCC(RO(I)/PA)
+         ERRSUM(1)=ERRSUM(1)+EFRO/(4.D0*PI*RO(I))         
+         ERRSUM(2)=ERRSUM(2)+(DEFRO/PA*DROR(I)*RO(I)-DROR(I)*EFRO)/(4.D0*PI*RO(I)**2)
+         ERRSUM(3)=ERRSUM(3)+(DEFRO/PA*DROZ(I)*RO(I)-DROZ(I)*EFRO)/(4.D0*PI*RO(I)**2)
+         IF (RECIP) ERRSUM(4)=ERRSUM(4)+(DEFRO/PA*DROZP(I)*RO(I)-DROZP(I)*EFRO)/(4.D0*PI*RO(I)**2)
          
          ENDDO
         
+         EFS1=ERFCC(SR1/PA)
+         DEFS1=DERFCC(SR1/PA)
       
        IF (DABS(SR).GT.1.E-6) THEN
            
-         ERRSUM(1)=ERRSUM(1)+(ERFCC(SR/PA)-1.D0)/(4.D0*PI*SR)+ERFCC(SR1/PA)/(4.D0*PI*SR1)-1.D0/(4.D0*PI*SR2)
-         ERRSUM(2)=ERRSUM(2)-(ERFCC(SR/PA)-1.D0)/(4.D0*PI*SR**2)*DSRR+DERFCC(SR/PA)/(4.D0*PI*SR*PA)*DSRR-ERFCC(SR1/PA)    &
-                   /(4.D0*PI*SR1**2)*DSR1R+DERFCC(SR1/PA)/(4.D0*PI*SR1*PA)*DSR1R+DSR2R/(4.D0*PI*SR2**2) 
-         ERRSUM(3)=ERRSUM(3)-(ERFCC(SR/PA)-1.D0)/(4.D0*PI*SR**2)*DSRZ+DERFCC(SR/PA)/(4.D0*PI*SR*PA)*DSRZ-ERFCC(SR1/PA)    &
-                   /(4.D0*PI*SR1**2)*DSR1Z+DERFCC(SR1/PA)/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
+         EFS=ERFCC(SR/PA)
+         DEFS=DERFCC(SR/PA)
+         ERRSUM(1)=ERRSUM(1)+(EFS-1.D0)/(4.D0*PI*SR)+EFS1/(4.D0*PI*SR1)-1.D0/(4.D0*PI*SR2)
+         ERRSUM(2)=ERRSUM(2)-(EFS-1.D0)/(4.D0*PI*SR**2)*DSRR+DEFS/(4.D0*PI*SR*PA)*DSRR-EFS1    &
+                   /(4.D0*PI*SR1**2)*DSR1R+DEFS1/(4.D0*PI*SR1*PA)*DSR1R+DSR2R/(4.D0*PI*SR2**2) 
+         ERRSUM(3)=ERRSUM(3)-(EFS-1.D0)/(4.D0*PI*SR**2)*DSRZ+DEFS/(4.D0*PI*SR*PA)*DSRZ-EFS1    &
+                   /(4.D0*PI*SR1**2)*DSR1Z+DEFS1/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
+         ! d SR/d ZP = -DSRZ; SR1 and SR2 have the same ZP-derivative as ZF-derivative
+         IF (RECIP) ERRSUM(4)=ERRSUM(4)+(EFS-1.D0)/(4.D0*PI*SR**2)*DSRZ-DEFS/(4.D0*PI*SR*PA)*DSRZ-EFS1    &
+                   /(4.D0*PI*SR1**2)*DSR1Z+DEFS1/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
          
        ELSE
            
-         ERRSUM(1)=ERRSUM(1)+ERFCC(SR1/PA)/(4.D0*PI*SR1)-1.D0/(4.D0*PI*SR2)
+         ERRSUM(1)=ERRSUM(1)+EFS1/(4.D0*PI*SR1)-1.D0/(4.D0*PI*SR2)
          ! Limit of (ERFCC(SR/PA)-1)/(4*PI*SR) for SR->0 is -1/(2*PI**1.5*PA)
          ERRSUM(1)=ERRSUM(1)-1.D0/(2.D0*PI*SQPI*PA)
-         ERRSUM(2)=ERRSUM(2)-ERFCC(SR1/PA)/(4.D0*PI*SR1**2)*DSR1R+DERFCC(SR1/PA)/(4.D0*PI*SR1*PA)*DSR1R+DSR2R/(4.D0*PI*SR2**2)
-         ERRSUM(3)=ERRSUM(3)-ERFCC(SR1/PA)/(4.D0*PI*SR1**2)*DSR1Z+DERFCC(SR1/PA)/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
+         ERRSUM(2)=ERRSUM(2)-EFS1/(4.D0*PI*SR1**2)*DSR1R+DEFS1/(4.D0*PI*SR1*PA)*DSR1R+DSR2R/(4.D0*PI*SR2**2)
+         ERRSUM(3)=ERRSUM(3)-EFS1/(4.D0*PI*SR1**2)*DSR1Z+DEFS1/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
+         IF (RECIP) ERRSUM(4)=ERRSUM(4)-EFS1/(4.D0*PI*SR1**2)*DSR1Z+DEFS1/(4.D0*PI*SR1*PA)*DSR1Z+DSR2Z/(4.D0*PI*SR2**2)
          
        ENDIF
 !
@@ -1029,9 +1210,9 @@
 !  V. Calculating the part of integration
 !----------------------------------------------------------------------------- 
          
-! The three integrals of AQUADF (FUNTAG 1, 2, 3) in one pass with shared nodes: the same results to round-off,
-! about half the cost of a LINTON call (AQUADF3).
-         CALL AQUADF3(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,[.TRUE.,.TRUE.,.TRUE.],AQ3)
+! The integrals of AQUADF (FUNTAG 1, 2, 3, and 4 for GRNP) in one pass with shared nodes: the same results to
+! round-off, about half the cost of a LINTON call (AQUADF3). Each tag keeps its own subdivision.
+         CALL AQUADF3(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,[.TRUE.,.TRUE.,.TRUE.,RECIP],AQ3)
          GRN(1)= GRN(1)-ERRSUM(1)-V/2.D0/PI*AQ3(1)
          GRN(2)= GRN(2)-ERRSUM(2)+V/2.D0/PI*AQ3(2)
          GRN(3)= GRN(3)-ERRSUM(3)-V/2.D0/PI*AQ3(3)
@@ -1048,6 +1229,16 @@
          GRN(1)= -4.D0*PI*GRN(1)
          GRN(2)= -4.D0*PI*GRN(2)
          GRN(3)= -4.D0*PI*GRN(3)
+
+         IF (RECIP) THEN
+           GRNP(1)= GRNP(1)-ERRSUM(1)-V/2.D0/PI*AQ3(1)
+           GRNP(2)= GRNP(2)-ERRSUM(2)+V/2.D0/PI*AQ3(2)
+           GRNP(3)= GRNP(3)-ERRSUM(4)-V/2.D0/PI*AQ3(4)
+           GRNP(1)= GRNP(1)-CI/4.D0*BJ0*P0P/PI
+           GRNP(2)= GRNP(2)+CI*WK/4.D0*BJ1*P0P/PI
+           GRNP(3)= GRNP(3)-CI*WK/4.D0*BJ0*DP0P/PI
+           GRNP(:)= -4.D0*PI*GRNP(:)
+         ENDIF
          
 
         RETURN
@@ -2528,23 +2719,27 @@
        
        DATA  PI/3.141592653589793D0/
        
-       DERFCC=-2.D0/DSQRT(PI)*DEXP(-X**2.D0)
+       ! X*X in place of X**2.D0, which called the general power routine
+       DERFCC=-2.D0/DSQRT(PI)*DEXP(-X*X)
 
        RETURN
        END FUNCTION DERFCC
-        
+
 !
 !    ===========================================================
-!             The complementary error function erfc(x) 
-!         Code Original Author: Yingyi Liu   2013.09.07    
+!             The complementary error function erfc(x)
+!         Code Original Author: Yingyi Liu   2013.09.07
 !    ===========================================================
+! The Fortran 2008 intrinsic ERFC in place of 1 - ERROR(X): ERROR sums a power series of up to 50 terms below
+! |X| = 3.5 (a third of the run time of the finite-depth Green function on the OC3 spar, December 2026), and 1 - erf
+! loses the relative accuracy of erfc for large X (ERROR's 12-term asymptotic series and the cancellation). ERROR is
+! kept in FinGrnExtSubs.f90.
 
        FUNCTION ERFCC(X)
-       REAL*8 ERFCC,X,ERR
+       REAL*8 ERFCC,X
 
-       CALL ERROR(X,ERR)
-       ERFCC=1.D0-ERR
-        
+       ERFCC=ERFC(X)
+
        RETURN
        END FUNCTION ERFCC
        
@@ -2973,14 +3168,16 @@
        RETURN
        END FUNCTION AQUAD
 !-------------------------------------------------------------------------------
-!> GK_INTEGF for the three integrands of LINTON at once (FUNTAG 1, 2, 3): the nodes, CHI, the exponentials and ERFCC
-!> are shared, each integrand is formed as in G1, G2, G3. Its own result and error for each tag.
+!> GK_INTEGF for the integrands of LINTON at once (FUNTAG 1, 2, 3, and 4 = the z-derivative of tag 3 taken at the
+!> other point, ZP, used by the reciprocal pair): the nodes, CHI, the exponentials and ERFCC are shared, each integrand
+!> is formed as in G1, G2, G3. Its own result and error for each tag. The four DEXP(-V*VAL(J)) do not depend on the
+!> node and are formed once per interval (the same values as per node).
        SUBROUTINE GK_INTEGF3(V,R,ZF,ZP,H,A,B,GK_INT,ERR)
        IMPLICIT NONE
        REAL*8,INTENT(IN)::V,R,ZF,ZP,H,A,B
-       REAL*8,INTENT(OUT)::GK_INT(3),ERR(3)
+       REAL*8,INTENT(OUT)::GK_INT(4),ERR(4)
        INTEGER I
-       REAL*8 XGQ(7),WGQ(7),XKQ(15),WKQ(15),STF(3,7),G_INT(3),F(3),VAL(4),DVAL(4)
+       REAL*8 XGQ(7),WGQ(7),XKQ(15),WKQ(15),STF(4,7),G_INT(4),F(4),VAL(4),DVAL(4),DVALP(4),EVJ(4)
         DATA XGQ/-0.949107912342759D0,-0.741531185599394D0,     &
                  -0.405845151377397D0, 0.000000000000000D0,     &
                   0.405845151377397D0, 0.741531185599394D0,     &
@@ -3007,6 +3204,11 @@
                   0.022935322010529D0/
         CALL CHI(ZF,ZP,H,VAL)
         CALL DCHI(DVAL)
+        ! d VAL(J)/d ZP: VAL = (-ZP-ZF, 2H-ZP+ZF, 2H+ZP-ZF, 4H+ZP+ZF)
+        DVALP = (/-1.D0, -1.D0, 1.D0, 1.D0/)
+        DO I=1,4
+          EVJ(I)=DEXP(-V*VAL(I))
+        ENDDO
         G_INT=0.0D0
         DO I=1,7
          CALL G123(1/2.0D0*(B+A+(B-A)*XGQ(I)),STF(:,I))
@@ -3025,26 +3227,30 @@
        CONTAINS
         SUBROUTINE G123(T,G)
         REAL*8,INTENT(IN)::T
-        REAL*8,INTENT(OUT)::G(3)
+        REAL*8,INTENT(OUT)::G(4)
         INTEGER J
-        REAL*8 S1,S3,EV,X,EF,EX
+        REAL*8 S1,S3,S4,EV,X,EF,DEF,EX
         IF (DABS(T).LT.1.D-8) THEN
           G=0.D0
           RETURN
         ENDIF
         S1=0.D0
         S3=0.D0
+        S4=0.D0
         DO J=1,4
-          EV=DEXP(-V*VAL(J))
+          EV=EVJ(J)
           X=VAL(J)/2.D0/T-V*T
           EF=ERFCC(X)
+          DEF=DERFCC(X)
           S1=S1+EV*EF
-          S3=S3-V*DVAL(J)*EV*EF+EV*DERFCC(X)*DVAL(J)/2.D0/T
+          S3=S3-V*DVAL(J)*EV*EF+EV*DEF*DVAL(J)/2.D0/T
+          S4=S4-V*DVALP(J)*EV*EF+EV*DEF*DVALP(J)/2.D0/T
         ENDDO
         EX=DEXP(V**2*T**2-R**2/4.D0/T**2)
         G(1)=EX*S1/T
         G(2)=R/2.D0/T**3*EX*S1
         G(3)=EX*S3/T
+        G(4)=EX*S4/T
         END SUBROUTINE G123
        END SUBROUTINE GK_INTEGF3
 
@@ -3053,21 +3259,21 @@
        RECURSIVE SUBROUTINE AQUADF3(V,R,ZF,ZP,H,A,B,EPS,ACT,ANS)
        IMPLICIT NONE
        REAL*8,INTENT(IN)::V,R,ZF,ZP,H,A,B,EPS
-       LOGICAL,INTENT(IN)::ACT(3)
-       REAL*8,INTENT(OUT)::ANS(3)
-       REAL*8 GK_INT(3),ERR(3),AL(3),AR(3)
-       LOGICAL SPLIT(3)
+       LOGICAL,INTENT(IN)::ACT(4)
+       REAL*8,INTENT(OUT)::ANS(4)
+       REAL*8 GK_INT(4),ERR(4),AL(4),AR(4)
+       LOGICAL SPLIT(4)
        INTEGER K
        ANS=0.0D0
        CALL GK_INTEGF3(V,R,ZF,ZP,H,A,B,GK_INT,ERR)
-       DO K=1,3
+       DO K=1,4
          SPLIT(K)=ACT(K).AND.ERR(K)>EPS.AND.DABS(A-B)>EPS
          IF (ACT(K).AND..NOT.SPLIT(K)) ANS(K)=GK_INT(K)
        ENDDO
        IF (ANY(SPLIT)) THEN
          CALL AQUADF3(V,R,ZF,ZP,H,A,(A+B)/2.0D0,EPS,SPLIT,AL)
          CALL AQUADF3(V,R,ZF,ZP,H,(A+B)/2.0D0,B,EPS,SPLIT,AR)
-         DO K=1,3
+         DO K=1,4
            IF (SPLIT(K)) ANS(K)=0.0D0+AL(K)+AR(K)
          ENDDO
        ENDIF

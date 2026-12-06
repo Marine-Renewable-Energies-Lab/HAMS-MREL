@@ -55,6 +55,11 @@ CONTAINS
 
       IRR=1
 
+      IF (USE_RECIPROCITY()) THEN
+        CALL HULL_BLOCK_RECIP(IRR)
+        RETURN
+      ENDIF
+
 !$OMP PARALLEL NUM_THREADS(NTHREAD)                                                                        ! This is the syntax for parallelization
 !$OMP DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,FLAG,DIST,XFV,XQV) SCHEDULE(DYNAMIC,16)
 
@@ -141,6 +146,11 @@ CONTAINS
       REAL*8,PARAMETER:: WNEAR=2.D0          ! lid rows: wave part integrated over source panels closer than WNEAR panel sizes
 
       IRR=1
+
+      IF (USE_RECIPROCITY()) THEN
+        CALL HULL_BLOCK_RECIP(IRR)
+        GOTO 10
+      ENDIF
       
 !$OMP PARALLEL NUM_THREADS(NTHREAD)
 !$OMP DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,FLAG,DIST,XFV,XQV) SCHEDULE(DYNAMIC,16)
@@ -211,7 +221,7 @@ CONTAINS
 !$OMP END DO NOWAIT
 !$OMP END PARALLEL 
 
-      IRR=3
+10    IRR=3
 
 !$OMP PARALLEL DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,GINT,FLAG,DIST,XFV,XQV) SCHEDULE(DYNAMIC,16)
 
@@ -288,6 +298,122 @@ CONTAINS
 
       RETURN
       END SUBROUTINE CALGREEN_IRR
+!-------------------------------------------------------------------------------
+!> True when the hull block may use reciprocity: finite depth at a finite, non-zero frequency (FINGREEN3D's wave part).
+!> Deep water (INFGREEN3D) and the limits V = 0 and V = -1 keep the ordered loops.
+      LOGICAL FUNCTION USE_RECIPROCITY()
+      USE_RECIPROCITY = H.GE.0.D0.AND.ABS(V).GE.1.E-8.AND.ABS(V+1.D0).GE.1.E-8
+      END FUNCTION USE_RECIPROCITY
+
+!-------------------------------------------------------------------------------
+!> The hull block of CALGREEN and CALGREEN_IRR (RKBN, CGRN) with reciprocity of the finite-depth wave part: the
+!> series depends on the two points through R and the pair (ZF, ZP) only, so one evaluation gives the entry (IEL, JEL)
+!> and, from the same series, the entry (JEL, IEL) (FINGREEN3D with GRNP; December 2026). Each entry keeps its own
+!> FLAG (from PNSZ of its source panel), Rankine integrals (SGLINTBD) and IMAGE_TERM_EXACT, as in the ordered loop.
+!> For the reflection IS, with S the sign matrix of the field point (S = S^-1, |S d| = |d|), the entry (JEL, IEL, IS)
+!> is the reciprocal call of the entry (IEL, JEL, IS) with its horizontal derivatives multiplied by S.
+!> Entry (IEL, JEL) is the value of the ordered loop; entry (JEL, IEL) matches it to round-off (separate sums and
+!> stop tests in LINTON and EIGENE_DIRECT, in the order of the swapped call).
+      SUBROUTINE HULL_BLOCK_RECIP(IRR)
+      IMPLICIT NONE
+      INTEGER,INTENT(IN):: IRR
+      INTEGER  IEL,JEL,IS,FLAG,FLAGB
+      REAL*8   XQ,YQ,ZQ,XP,YP,ZP,SIJ,DIJ(3),DIST,XFV(3),XQV(3),SA,SB
+      COMPLEX*16  GRN(4),GRNB(4)
+
+!$OMP PARALLEL NUM_THREADS(NTHREAD)
+!$OMP DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,GRNB,FLAG,FLAGB,DIST,XFV,XQV,SA,SB) SCHEDULE(DYNAMIC,8)
+
+      DO IEL=1, NELEM
+
+        DO JEL=IEL, NELEM
+
+         DIST=SQRT((XYZ_P(IEL,1)-XYZ_P(JEL,1))**2+(XYZ_P(IEL,2)-XYZ_P(JEL,2))**2+(XYZ_P(IEL,3)-XYZ_P(JEL,3))**2)
+         FLAG=0
+         IF (DIST.LE.50.D0*PNSZ(JEL)) FLAG=1
+         FLAGB=0
+         IF (DIST.LE.50.D0*PNSZ(IEL)) FLAGB=1
+
+        DO IS=1, NSYS
+
+         IF (ISX.EQ.1.AND.ISY.EQ.0) THEN
+          SA=SY(IS,1)
+          SB=SX(IS,1)
+         ELSE
+          SA=SX(IS,1)
+          SB=SY(IS,1)
+         ENDIF
+
+! entry (IEL, JEL): JEL source, IEL field point, as in CALGREEN
+         XQ=XYZ_P(JEL,1)
+         YQ=XYZ_P(JEL,2)
+         ZQ=XYZ_P(JEL,3)
+         XP=SA*XYZ_P(IEL,1)
+         YP=SB*XYZ_P(IEL,2)
+         ZP=   XYZ_P(IEL,3)
+
+         IF (NCN(JEL).EQ.3) THEN
+          CALL SGLINTBD_TRI(IS,IEL,JEL,SIJ,DIJ,IRR)
+         ELSEIF (NCN(JEL).EQ.4) THEN
+          CALL SGLINTBD_QUAD(IS,IEL,JEL,SIJ,DIJ,IRR)
+         ENDIF
+
+         IF (JEL.EQ.IEL) THEN
+          CALL FINGREEN3D(XQ,XP,YQ,YP,ZQ,ZP,V,WVN,NK,H,GRN,FLAG)
+         ELSE
+          CALL FINGREEN3D(XQ,XP,YQ,YP,ZQ,ZP,V,WVN,NK,H,GRN,FLAG,GRNP=GRNB,FLAGP=FLAGB)
+         ENDIF
+
+         IF (FLAG.EQ.1) THEN
+          XFV=(/XP,YP,ZP/)
+          XQV=(/XQ,YQ,ZQ/)
+          CALL IMAGE_TERM_EXACT(XFV,XQV,V,JEL,IRR,GRN,SIJ,DIJ)
+         ENDIF
+
+         RKBN(IEL,JEL,IS,1)=SIJ
+         RKBN(IEL,JEL,IS,2)=DIJ(1)
+         RKBN(IEL,JEL,IS,3)=DIJ(2)
+         RKBN(IEL,JEL,IS,4)=DIJ(3)
+         CGRN(IEL,JEL,IS,:)=GRN(:)
+
+         IF (JEL.EQ.IEL) CYCLE
+
+! entry (JEL, IEL): IEL source, JEL field point. GRNB is the reciprocal call; S on its horizontal derivatives.
+         GRNB(2)=SA*GRNB(2)
+         GRNB(3)=SB*GRNB(3)
+         XQ=XYZ_P(IEL,1)
+         YQ=XYZ_P(IEL,2)
+         ZQ=XYZ_P(IEL,3)
+         XP=SA*XYZ_P(JEL,1)
+         YP=SB*XYZ_P(JEL,2)
+         ZP=   XYZ_P(JEL,3)
+
+         IF (NCN(IEL).EQ.3) THEN
+          CALL SGLINTBD_TRI(IS,JEL,IEL,SIJ,DIJ,IRR)
+         ELSEIF (NCN(IEL).EQ.4) THEN
+          CALL SGLINTBD_QUAD(IS,JEL,IEL,SIJ,DIJ,IRR)
+         ENDIF
+
+         IF (FLAGB.EQ.1) THEN
+          XFV=(/XP,YP,ZP/)
+          XQV=(/XQ,YQ,ZQ/)
+          CALL IMAGE_TERM_EXACT(XFV,XQV,V,IEL,IRR,GRNB,SIJ,DIJ)
+         ENDIF
+
+         RKBN(JEL,IEL,IS,1)=SIJ
+         RKBN(JEL,IEL,IS,2)=DIJ(1)
+         RKBN(JEL,IEL,IS,3)=DIJ(2)
+         RKBN(JEL,IEL,IS,4)=DIJ(3)
+         CGRN(JEL,IEL,IS,:)=GRNB(:)
+
+        ENDDO
+        ENDDO
+      ENDDO
+
+!$OMP END DO NOWAIT
+!$OMP END PARALLEL
+
+      END SUBROUTINE HULL_BLOCK_RECIP
 !-------------------------------------------------------------------------------
 END MODULE CalGreenFunc
 !*******************************************************************************
