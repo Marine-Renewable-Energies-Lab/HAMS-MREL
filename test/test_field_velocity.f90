@@ -154,10 +154,10 @@ contains
 
   !> The epsilon algorithm (Limes) in EIGENE returns isolated outliers: at h = 50, omega = 0.4, dG/dz_q of a bottom panel of
   !> the m1 box (centroid 296, R/h = 0.061 from control-surface point 867) jumps from 6.12e-3 to 7.37e-3 over 5e-6 m in z
-  !> (measured). A difference stencil that lands on one takes it over 2 delta. With FIELD the series is summed directly. GRN(4)
-  !> is scanned over +-0.01 m around the point in 2001 steps: its second difference must stay below 1e-8 of |GRN(4)|, while
-  !> the default route shows the spike. The default route must also stay as it was, bit for bit, at five points that cover
-  !> LINTON, PIDCOCK, EIGENE (twice, one on the spike) and EIGEN (values from the code before FIELD).
+  !> (measured). A difference stencil that lands on one takes it over 2 delta. With FIELD the series is summed directly; since
+  !> December 2026 the default route (the hull matrix) takes the same series. GRN(4) is scanned over +-0.01 m around the
+  !> point in 2001 steps: on both routes its second difference must stay below 1e-8 of |GRN(4)|, and the two routes must
+  !> agree to the bit there.
   subroutine test_green_smooth_in_z(error)
     type(error_type), allocatable, intent(out) :: error
     integer, parameter :: nk_local = 200, nscan = 2000
@@ -190,55 +190,12 @@ contains
     write (info, '(a,es10.3)') "dG/dz_q is not smooth in z with FIELD: largest relative second difference ", worst_field
     call check(error, worst_field <= smooth_limit, trim(info))
     if (allocated(error)) return
-    ! Without FIELD the spike must show, or the scan would not test the fix
-    call check(error, worst_default > smooth_limit, "No spike seen on the default route")
+    write (info, '(a,es10.3)') "dG/dz_q is not smooth in z on the default route: largest relative second difference ", &
+      worst_default
+    call check(error, worst_default <= smooth_limit, trim(info))
     if (allocated(error)) return
-    call check_default_route(wvn_local, nu, error)
+    call check(error, all(gz_default == gz_field), "the default and the field route differ")
   end subroutine test_green_smooth_in_z
-
-  subroutine check_default_route(wvn_local, nu, error)
-    real(8), intent(in) :: wvn_local(:), nu
-    type(error_type), allocatable, intent(out) :: error
-    real(8), parameter :: depth = 50d0
-    ! Panel q and field point p of each sample, and Re, Im of GRN(1:4) from the code before FIELD, built with the fpm flags.
-    ! Samples 1, 4 and 5 were regenerated after the merge of main (LINTON in units of the depth, 18a3e9c, and the large-kh
-    ! fix, d2e1066), which changed them by round-off only (at most 1.4e-17, 1.5e-16 relative). All five were printed again
-    ! at the merge of main's single g (DISPERSION from g = 9.807 to Const_mod's 9.80665; nu and WVN follow it): samples
-    ! 1, 2, 4, 5 moved by 1.3e-5 to 2.1e-5 of their largest value, sample 3, on the Limes spike, by 1.4e-2.
-    ! The values come from ifort on Windows. Another compiler rounds differently (ifx on Linux moved sample 1 by 1.4e-17,
-    ! one ulp), so each sample is compared to 1e-12 of its largest value, which still catches any change of the route.
-    ! Sample 3 sits on a Limes spike, which amplifies a 1-ulp change of the input, so it gets 1e-8.
-    real(8), parameter :: q(3, 5) = reshape([0.5d0, 0d0, -3d0, 1.5d0, 0d0, -3d0, -4.5d0, 0.5d0, -5d0, 15d0, 0d0, -3d0, &
-      40d0, 0d0, -3d0], [3, 5])
-    real(8), parameter :: p(3, 5) = reshape([0d0, 0d0, -8d0, 0d0, 0d0, -8d0, &
-      -1.702359704562689d0, -0.7631552924796104d0, -10.00422d0, 0d0, 0d0, -8d0, 0d0, 0d0, -8d0], [3, 5])
-    real(8), parameter :: before(8, 5) = reshape([ &
-      9.25264366394718263d-002, 9.29538344952605539d-002, -4.56360399173397788d-004, -1.01644045555832653d-005, &
-      0.00000000000000000d+000, 0.00000000000000000d+000, 1.12008816639683709d-002, 1.46645683568046720d-003, &
-      9.16218612532993526d-002, 9.29335067982263174d-002, -1.33920586229733921d-003, -3.04898794176775877d-005, &
-      0.00000000000000000d+000, 0.00000000000000000d+000, 1.09741257878621240d-002, 1.46613614218319126d-003, &
-      5.69468088384112586d-002, 8.74271580519864755d-002, 1.03442937857891183d-003, 5.35181081478406024d-005, &
-      -4.67052517930686972d-004, -2.41638217967810318d-005, 6.12226915489909318d-003, 1.34525322817440540d-003, &
-      4.30188572943009731d-002, 9.06833820012506592d-002, -3.54501271587411362d-003, -3.01200453947132816d-004, &
-      0.00000000000000000d+000, 0.00000000000000000d+000, 3.26223975689597222d-003, 1.43063775841476980d-003, &
-      -1.51613020232162360d-002, 7.73907671433062688d-002, -1.55338333519347907d-003, -7.44073828590884750d-004, &
-      0.00000000000000000d+000, 0.00000000000000000d+000, 2.90752925694489619d-004, 1.22093101497220444d-003 &
-      ], [8, 5])
-    complex(8) :: g(4)
-    real(8) :: now(8), tol
-    integer :: k, m
-    character(len=200) :: info
-
-    do k = 1, 5
-      call FINGREEN3D(q(1, k), p(1, k), q(2, k), p(2, k), q(3, k), p(3, k), nu, wvn_local, size(wvn_local), depth, g, 1)
-      now = [(real(g(m), 8), aimag(g(m)), m = 1, 4)]
-      write (info, '(a,i0,a,8es9.1)') "default route changed at sample ", k, ": ", now - before(:, k)
-      tol = merge(1d-8, 1d-12, k == 3)*maxval(abs(before(:, k)))
-      if (.not. all(abs(now - before(:, k)) <= tol)) print '(4x,a,i0,a,4(/,4x,2es25.17e3))', "sample ", k, " now:", now
-      call check(error, all(abs(now - before(:, k)) <= tol), trim(info))
-      if (allocated(error)) return
-    end do
-  end subroutine check_default_route
 
   !> The central difference of row_g, with the near-or-far flag decided at the centre, against grad_int of
   !> source_panel_integrals for the same panel, image and flag. The gradient of G(M x, q) in x is M grad_p G.

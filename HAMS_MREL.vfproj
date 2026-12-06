@@ -58,6 +58,7 @@
 		<File RelativePath=".\src\BodyIntgrMulti.f90"/>
 		<File RelativePath=".\src\CalGreenFunc.f90"/>
 		<File RelativePath=".\src\CalGreenFuncMulti.f90"/>
+		<File RelativePath=".\src\FastK01.f90"/>
 		<File RelativePath=".\src\FinGreen3D.f90"/>
 		<File RelativePath=".\src\FinGrnExtSubs.f90"/>
 		<File RelativePath=".\src\HAMS_Prog.f90"/>

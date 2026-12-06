@@ -1,6 +1,7 @@
       MODULE FinGreen3D_Open
 
       USE FinGrnExtSubs
+      USE FastK01, ONLY: FAST_K01                                              ! K0, K1 of the evanescent terms, in place of IK01A
       
       IMPLICIT NONE
    
@@ -169,12 +170,10 @@
         INTEGER TAG,NK
         REAL*8,INTENT(IN),OPTIONAL:: RR_DECIDE
         LOGICAL,INTENT(IN),OPTIONAL:: FIELD,FIELD_DIPOLE
-        LOGICAL PLAIN,DIPOLE
         REAL*8 R,R1,RR,ZPQ,PI4,RHP,WK
         REAL*8,INTENT(IN)::ZF,ZP,V,WVN(1:NK),H
         COMPLEX*16,INTENT(OUT):: GRN(3)
         COMPLEX*16 FG(3)
-        REAL*8,PARAMETER:: RLIN=0.02D0                                           ! Limit of R/h for LINTON (nu*h: VHLIN), see below
 
         DATA  PI4 /12.56637061435917D0/
          
@@ -193,34 +192,15 @@
 ! The series do not agree exactly at the switches below. RR_DECIDE, if present, sets the choice, so that the points of a
 ! difference stencil all take the series of its centre: the series is still evaluated at RR.
         IF (PRESENT(RR_DECIDE)) RHP=DABS(RR_DECIDE/H)
-! FIELD, for the field points of a difference stencil: Limes in EIGENE and PIDCOCK returns isolated outliers, which a
-! difference takes over 2*delta. With FIELD true FIELD_SERIES picks series without Limes (LINTON and EIGENE_DIRECT,
-! see FIELD_SERIES). Absent or false: as before.
-        PLAIN=.FALSE.
-        IF (PRESENT(FIELD)) PLAIN=FIELD
-        DIPOLE=.FALSE.
-        IF (PRESENT(FIELD_DIPOLE)) DIPOLE=FIELD_DIPOLE
-        IF (PLAIN.AND.DIPOLE) THEN
-          CALL FIELD_SERIES_DIPOLE(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSEIF (PLAIN) THEN
-          CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSE
-! LINTON is used up to R/h = RLIN when nu*h <= VHLIN. Below R/h of about 0.02 the 100 terms
-! of PIDCOCK have not started to decay, and the epsilon algorithm (Limes) picks a table entry
-! that jumps when R moves by rounding size: dG/dR*h^2 then scatters by up to 1e5. Around
-! R/h = 0.02 the two are about equally accurate. Above nu*h = 50 the errors of LINTON grow
-! quickly (dG/dz*h^2 of 1.5 at nu*h = 80, 12 at 100), likely because its Ewald parameter
-! is clamped at A*k*h = 5 from nu*h = 51, so PIDCOCK is kept there.
-         IF (RHP.LT.0.0005D0.OR.(RHP.LT.RLIN.AND.V*H.LE.VHLIN)) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
-        ELSEIF (RHP.GE.0.0005D0.AND.RHP.LT.0.05D0) THEN
-          CALL PIDCOCK(RR,ZF,ZP,V,WK,WVN,NK,H,FG)
-         ELSEIF (RHP.GE.0.05D0.AND.RHP.LT.0.5D0) THEN
-          CALL EIGENE(RR,ZF,ZP,WK,WVN,NK,H,FG)
-         ELSE
-          CALL EIGEN(RR,ZF,ZP,WK,WVN,NK,H,FG)
-        ENDIF
-        ENDIF
+! One series choice for every caller (FIELD_SERIES: LINTON below R/h = 0.03, EIGENE_DIRECT above). The hull matrix
+! (FIELD absent) and the dipole kernel used a ladder with PIDCOCK, EIGENE and EIGEN until December 2026, which a
+! comparison with the eigenfunction series summed to convergence showed to be wrong in three ranges, for G, dG/dR and
+! dG/dz alike (h = 200 m, six source-field depth pairs down to z = -0.98 h): PIDCOCK above nu*h = 50 below R/h of about
+! 0.01 (errors of 1e-3 up to 100 times the largest value of the component), EIGENE just above R/h = 0.05 with both
+! points near the bottom (up to 1e-2) and EIGEN from R/h = 0.5 with its absolute stop of 1e-6 (up to 0.16 at nu*h =
+! 1.5). FIELD_SERIES is within 1.1e-7 of that sum over the same grid, nu*h = 0.02 to 100 (validation-runs/green-speed,
+! gdump.f90 and gref.py). FIELD and FIELD_DIPOLE are kept in the interface and no longer change the choice.
+        CALL FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
         
 ! Post-process the Green function's value
 ! if R=0, the value of its derivative with respect to R should be zero
@@ -279,7 +259,7 @@
 ! EIGENE_DIRECT below R/h = 0.01), so the callers warn there. From R/h = 0.03 EIGENE_DIRECT is used at every nu*h,
 ! and from R/h = 0.5 too in place of EIGEN, whose stop is absolute (1e-6 in metres): EIGEN was 2e-3, 3e-2 and 2e-1 off
 ! in dG/dz*h^2 at h = 10, 100, 1000 m, EIGENE_DIRECT 2e-9 (measured, probes of validation-runs/fs-speedups/linton_band).
-! PIDCOCK and EIGEN are no longer used with FIELD; the ladder of FINGREEN3D_R without FIELD is unchanged.
+! PIDCOCK, EIGENE and EIGEN are no longer called by FINGREEN3D_R (December 2026); they stay for the tests.
 ! RHP is the R/h of the choice (RR_DECIDE or RR), RR the distance at which the series is evaluated.
 
       SUBROUTINE FIELD_SERIES(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
@@ -302,35 +282,6 @@
 
       END SUBROUTINE FIELD_SERIES
 
-!!-------------------------------------------------------------------------------!!
-!       The field ladder of the first-order dipole kernel                         !
-!!-------------------------------------------------------------------------------!!
-! FIELD_SERIES as it was before the change of December 2026 (development_2 c5235d1), for the field mode of the dipole
-! kernel (GREEN_WAVE_NN in DipoleIntgr.f90), the one first-order user of FIELD: first-order results stay as they were, to
-! the bit. LINTON up to R/h = 0.05 (nu*h <= VHLIN), PIDCOCK with Limes from 0.0005 to 0.05 above it, EIGENE_DIRECT with
-! the stop 1e-12 up to 0.5, EIGEN above. The faults FIELD_SERIES now avoids (PIDCOCK above nu*h = 50, the absolute stop
-! of EIGEN) stay here; see FIELD_SERIES.
-
-      SUBROUTINE FIELD_SERIES_DIPOLE(RR,RHP,ZF,ZP,V,WK,WVN,NK,H,FG)
-!DIR$ ATTRIBUTES NOINLINE :: FIELD_SERIES_DIPOLE
-
-        IMPLICIT NONE
-        INTEGER,INTENT(IN):: NK
-        REAL*8,INTENT(IN):: RR,RHP,ZF,ZP,V,WK,WVN(1:NK),H
-        COMPLEX*16,INTENT(OUT):: FG(3)
-        REAL*8,PARAMETER:: RLIN_FIELD=0.05D0, STOP_BEFORE=1.D-12
-
-        IF (RHP.LT.0.0005D0.OR.(RHP.LT.RLIN_FIELD.AND.V*H.LE.VHLIN)) THEN
-          CALL LINTON_SCALED(RR,ZF,ZP,V,WVN,NK,H,FG)
-        ELSEIF (RHP.LT.0.05D0) THEN
-          CALL PIDCOCK(RR,ZF,ZP,V,WK,WVN,NK,H,FG)
-        ELSEIF (RHP.LT.0.5D0) THEN
-          CALL EIGENE_DIRECT(RR,ZF,ZP,WK,WVN,NK,H,FG,STOP_BEFORE)
-        ELSE
-          CALL EIGEN(RR,ZF,ZP,WK,WVN,NK,H,FG)
-        ENDIF
-
-      END SUBROUTINE FIELD_SERIES_DIPOLE
 
 !!-------------------------------------------------------------------------------!!
 !       LINTON run in units of the depth                                          !
@@ -456,7 +407,7 @@
 
          PM = 4.D0/(1.D0+DSIN(TWOKMH)/TWOKMH)/H
 
-         CALL IK01A(KM*R,K0,K1)
+         CALL FAST_K01(KM*R,K0,K1)
 
          KZF = KM*ZFH
          KZP = KM*ZPH
@@ -595,7 +546,7 @@
 
          PM = 4.D0/(1.D0+DSIN(TWOKMH)/TWOKMH)/H
 
-         CALL IK01A(KM*R,K0,K1)
+         CALL FAST_K01(KM*R,K0,K1)
 
          KZF = KM*ZFH
          KZP = KM*ZPH
@@ -662,7 +613,7 @@
          REAL*8 SR,SR1,DSRR,DSRZ,DSR1R,DSR1Z
          REAL*8 ZFH,ZPH,TWOKMH,CKZF,CKZP,SKZF
          REAL*8,INTENT(IN)::R,ZF,ZP,H,WK,WVN(1:NK)
-         REAL*8,INTENT(IN),OPTIONAL:: STOP_TOL     ! TOL in place of 1e-8 (1e-12 for FIELD_SERIES_DIPOLE)
+         REAL*8,INTENT(IN),OPTIONAL:: STOP_TOL     ! TOL in place of 1e-8
          REAL*8 TOL
 
          COMPLEX*16,INTENT(OUT):: GRN(3)
@@ -697,7 +648,7 @@
          TWOKMH = 2.D0*KM*H
          PM = 4.D0/(1.D0+DSIN(TWOKMH)/TWOKMH)/H
 
-         CALL IK01A(KM*R,K0,K1)
+         CALL FAST_K01(KM*R,K0,K1)
 
          CKZF = DCOS(KM*ZFH)
          CKZP = DCOS(KM*ZPH)
@@ -834,8 +785,8 @@
           UM=WVN(I)
           X=UM*R
           
-          CALL IK01A(X,K0,K1)
-          CALL IK01A(UMT*R,K0T,K1T)
+          CALL FAST_K01(X,K0,K1)
+          CALL FAST_K01(UMT*R,K0T,K1T)
 
           AC=(UM**2+V**2)/((UM**2+V**2)*H-V)
           AM=AC*DCOS(UM*(ZF+H))*DCOS(UM*(ZP+H))
@@ -949,6 +900,7 @@
          COMPLEX*16,INTENT(OUT):: GRN(3)
          INTEGER,INTENT(IN),OPTIONAL:: NTERM            ! terms of the evanescent sum, 20 if absent (40 in FIELD_SERIES above nu*h = 50)
          COMPLEX*16 KM,RM(3),CI
+         REAL*8 AQ3(3)
 !         REAL*8,EXTERNAL:: ERFCC,DERFCC,AQUADF,G3,G1,G2,FAC,F2
 !         COMPLEX*16,EXTERNAL::NM
        
@@ -1077,9 +1029,12 @@
 !  V. Calculating the part of integration
 !----------------------------------------------------------------------------- 
          
-         GRN(1)= GRN(1)-ERRSUM(1)-V/2.D0/PI*AQUADF(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,1)
-         GRN(2)= GRN(2)-ERRSUM(2)+V/2.D0/PI*AQUADF(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,2)     
-         GRN(3)= GRN(3)-ERRSUM(3)-V/2.D0/PI*AQUADF(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,3)
+! The three integrals of AQUADF (FUNTAG 1, 2, 3) in one pass with shared nodes: the same results to round-off,
+! about half the cost of a LINTON call (AQUADF3).
+         CALL AQUADF3(V,R,ZF,ZP,H,0.D0,PA/2.D0,EPS,[.TRUE.,.TRUE.,.TRUE.],AQ3)
+         GRN(1)= GRN(1)-ERRSUM(1)-V/2.D0/PI*AQ3(1)
+         GRN(2)= GRN(2)-ERRSUM(2)+V/2.D0/PI*AQ3(2)
+         GRN(3)= GRN(3)-ERRSUM(3)-V/2.D0/PI*AQ3(3)
   
 
          CALL JY01BJ(WK*R,BJ0,BJ1)
@@ -3018,5 +2973,105 @@
        RETURN
        END FUNCTION AQUAD
 !-------------------------------------------------------------------------------
+!> GK_INTEGF for the three integrands of LINTON at once (FUNTAG 1, 2, 3): the nodes, CHI, the exponentials and ERFCC
+!> are shared, each integrand is formed as in G1, G2, G3. Its own result and error for each tag.
+       SUBROUTINE GK_INTEGF3(V,R,ZF,ZP,H,A,B,GK_INT,ERR)
+       IMPLICIT NONE
+       REAL*8,INTENT(IN)::V,R,ZF,ZP,H,A,B
+       REAL*8,INTENT(OUT)::GK_INT(3),ERR(3)
+       INTEGER I
+       REAL*8 XGQ(7),WGQ(7),XKQ(15),WKQ(15),STF(3,7),G_INT(3),F(3),VAL(4),DVAL(4)
+        DATA XGQ/-0.949107912342759D0,-0.741531185599394D0,     &
+                 -0.405845151377397D0, 0.000000000000000D0,     &
+                  0.405845151377397D0, 0.741531185599394D0,     &
+                  0.949107912342759D0/
+        DATA WGQ/ 0.129484966168870D0, 0.279705391489277D0,     &
+                  0.381830050505119D0, 0.417959183673469D0,     &
+                  0.381830050505119D0, 0.279705391489277D0,     &
+                  0.129484966168870D0/
+        DATA XKQ/-0.991455371120813D0,-0.949107912342759D0,     &
+                 -0.864864423359769D0,-0.741531185599394D0,     &
+                 -0.586087235467691D0,-0.405845151377397D0,     &
+                 -0.207784955007898D0, 0.000000000000000D0,     &
+                  0.207784955007898D0, 0.405845151377397D0,     &
+                  0.586087235467691D0, 0.741531185599394D0,     &
+                  0.864864423359769D0, 0.949107912342759D0,     &
+                  0.991455371120813D0/
+        DATA WKQ/ 0.022935322010529D0, 0.063092092629979D0,     &
+                  0.104790010322250D0, 0.140653259715525D0,     &
+                  0.169004726639267D0, 0.190350578064785D0,     &
+                  0.204432940075298D0, 0.209482141084728D0,     &
+                  0.204432940075298D0, 0.190350578064785D0,     &
+                  0.169004726639267D0, 0.140653259715525D0,     &
+                  0.104790010322250D0, 0.063092092629979D0,     &
+                  0.022935322010529D0/
+        CALL CHI(ZF,ZP,H,VAL)
+        CALL DCHI(DVAL)
+        G_INT=0.0D0
+        DO I=1,7
+         CALL G123(1/2.0D0*(B+A+(B-A)*XGQ(I)),STF(:,I))
+         G_INT=G_INT+WGQ(I)*(B-A)/2.0D0*STF(:,I)
+        END DO
+        GK_INT=0.0D0
+        DO I=1,15
+         IF (MOD(I,2)==0) THEN
+           GK_INT=GK_INT+WKQ(I)*(B-A)/2.0D0*STF(:,I/2)
+         ELSE
+           CALL G123(1/2.0D0*(B+A+(B-A)*XKQ(I)),F)
+           GK_INT=GK_INT+WKQ(I)*(B-A)/2.0D0*F
+         ENDIF
+        END DO
+        ERR=(200.0D0*DABS(GK_INT-G_INT))**(1.5D0)
+       CONTAINS
+        SUBROUTINE G123(T,G)
+        REAL*8,INTENT(IN)::T
+        REAL*8,INTENT(OUT)::G(3)
+        INTEGER J
+        REAL*8 S1,S3,EV,X,EF,EX
+        IF (DABS(T).LT.1.D-8) THEN
+          G=0.D0
+          RETURN
+        ENDIF
+        S1=0.D0
+        S3=0.D0
+        DO J=1,4
+          EV=DEXP(-V*VAL(J))
+          X=VAL(J)/2.D0/T-V*T
+          EF=ERFCC(X)
+          S1=S1+EV*EF
+          S3=S3-V*DVAL(J)*EV*EF+EV*DERFCC(X)*DVAL(J)/2.D0/T
+        ENDDO
+        EX=DEXP(V**2*T**2-R**2/4.D0/T**2)
+        G(1)=EX*S1/T
+        G(2)=R/2.D0/T**3*EX*S1
+        G(3)=EX*S3/T
+        END SUBROUTINE G123
+       END SUBROUTINE GK_INTEGF3
+
+!> AQUADF for the three tags at once: each tag still active keeps the subdivision AQUADF would make for it alone
+!> (split while its ERR > EPS and |A-B| > EPS), so each result is the AQUADF sum over the same intervals.
+       RECURSIVE SUBROUTINE AQUADF3(V,R,ZF,ZP,H,A,B,EPS,ACT,ANS)
+       IMPLICIT NONE
+       REAL*8,INTENT(IN)::V,R,ZF,ZP,H,A,B,EPS
+       LOGICAL,INTENT(IN)::ACT(3)
+       REAL*8,INTENT(OUT)::ANS(3)
+       REAL*8 GK_INT(3),ERR(3),AL(3),AR(3)
+       LOGICAL SPLIT(3)
+       INTEGER K
+       ANS=0.0D0
+       CALL GK_INTEGF3(V,R,ZF,ZP,H,A,B,GK_INT,ERR)
+       DO K=1,3
+         SPLIT(K)=ACT(K).AND.ERR(K)>EPS.AND.DABS(A-B)>EPS
+         IF (ACT(K).AND..NOT.SPLIT(K)) ANS(K)=GK_INT(K)
+       ENDDO
+       IF (ANY(SPLIT)) THEN
+         CALL AQUADF3(V,R,ZF,ZP,H,A,(A+B)/2.0D0,EPS,SPLIT,AL)
+         CALL AQUADF3(V,R,ZF,ZP,H,(A+B)/2.0D0,B,EPS,SPLIT,AR)
+         DO K=1,3
+           IF (SPLIT(K)) ANS(K)=0.0D0+AL(K)+AR(K)
+         ENDDO
+       ENDIF
+       END SUBROUTINE AQUADF3
+
       END MODULE FinGreen3D_Open
 !*******************************************************************************

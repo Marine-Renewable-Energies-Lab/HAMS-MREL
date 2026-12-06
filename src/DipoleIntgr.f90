@@ -197,7 +197,7 @@ CONTAINS
 !     XF: G = 1/r + 1/r1 + G_w (design note Sec. 1.2). INFGREEN3D (H < 0) or FINGREEN3D with FLAG = 1 return G_w + 1/r1
 !     (-1/r1 at V = -1); the image is removed here as IMAGE_TERM_EXACT removes it. At V = 0 and V = -1, G_w = 0.
 !     RRD and FIELD are passed to FINGREEN3D (the series choice of a difference stencil, see FINGREEN3D_R), and
-!     FIELD_DIPOLE with them (the field ladder of the dipole kernel, FIELD_SERIES_DIPOLE in FinGreen3D.f90).
+!     FIELD_DIPOLE with them (no longer changes the series choice; see FINGREEN3D_R).
 !-------------------------------------------------------------------------------
       SUBROUTINE GREEN_WAVE_GRAD(XF,XQ,V,WVN,NK,H,GW,RRD,FIELD,FIELD_DIPOLE)
       IMPLICIT NONE
@@ -274,8 +274,8 @@ CONTAINS
        CALL GREEN_WAVE_GRAD(XP,XQ,V,WVN,NK,H,GP)
        CALL GREEN_WAVE_GRAD(XM,XQ,V,WVN,NK,H,GM)
       ELSE
-       ! the field ladder of first order, as before December 2026 (FIELD_SERIES_DIPOLE), so that the first-order
-       ! results of dipole panels stay as they were
+       ! the series choice of the stencil centre (FIELD_SERIES, as every caller since December 2026)
+       ! for both points
        CALL GREEN_WAVE_GRAD(XP,XQ,V,WVN,NK,H,GP,RRD=RR,FIELD=.TRUE.,FIELD_DIPOLE=.TRUE.)
        CALL GREEN_WAVE_GRAD(XM,XQ,V,WVN,NK,H,GM,RRD=RR,FIELD=.TRUE.,FIELD_DIPOLE=.TRUE.)
       ENDIF

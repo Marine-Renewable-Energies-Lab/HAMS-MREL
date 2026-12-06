@@ -79,7 +79,10 @@ CONTAINS
       TYPE(first_order_state), INTENT(IN) :: states(:)
       REAL(8), INTENT(IN) :: step
       LOGICAL, INTENT(IN) :: is_multi
-      TYPE(cs_fields), INTENT(OUT) :: fields(SIZE(states))
+      ! Assumed shape, not fields(SIZE(states)): with an explicit-shape dummy of a type with allocatable components the
+      ! compiler may pass a copy, and at -O2/-O3 (ifx 2024.2) the copy's components were freed twice in control_fields
+      ! (forrtl 153/174), depending on inlining. The size is checked below.
+      TYPE(cs_fields), INTENT(OUT) :: fields(:)
       LOGICAL, INTENT(IN), OPTIONAL :: centroid_only
       REAL(8), INTENT(IN), OPTIONAL :: decide(:, :)
       LOGICAL, INTENT(IN), OPTIONAL :: deep
@@ -90,6 +93,7 @@ CONTAINS
       INTEGER :: i, c, ncomp, ist, nst
 
       nst = SIZE(states)
+      IF (SIZE(fields) /= nst) STOP 'fields_green/fields_source: SIZE(fields) /= SIZE(states)'
       DO ist = 1, nst
          ALLOCATE (fields(ist)%phi(pts%n), fields(ist)%grad(3, pts%n))
          fields(ist)%phi = (0D0, 0D0)
@@ -178,7 +182,10 @@ CONTAINS
       TYPE(first_order_state), INTENT(IN) :: states(:)
       COMPLEX(8), INTENT(IN) :: sigmas(:, :)
       LOGICAL, INTENT(IN) :: is_multi
-      TYPE(cs_fields), INTENT(OUT) :: fields(SIZE(states))
+      ! Assumed shape, not fields(SIZE(states)): with an explicit-shape dummy of a type with allocatable components the
+      ! compiler may pass a copy, and at -O2/-O3 (ifx 2024.2) the copy's components were freed twice in control_fields
+      ! (forrtl 153/174), depending on inlining. The size is checked below.
+      TYPE(cs_fields), INTENT(OUT) :: fields(:)
       LOGICAL, INTENT(IN), OPTIONAL :: deep, field_mode
       LOGICAL :: dw, fm, opt
       COMPLEX(8) :: g_int, grad_int(3), phi_p(SIZE(states)), grad_p(3, SIZE(states)), grad_i(3), phi_i, sig
@@ -186,6 +193,7 @@ CONTAINS
       INTEGER :: i, is, j, ist, nst, nb, ns, flag
 
       nst = SIZE(states)
+      IF (SIZE(fields) /= nst) STOP 'fields_green/fields_source: SIZE(fields) /= SIZE(states)'
       nb = mesh%nbase
       ns = mesh%nsys
       DO ist = 1, nst
