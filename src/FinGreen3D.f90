@@ -2,12 +2,20 @@
 
       USE FinGrnExtSubs
       USE FastK01, ONLY: FAST_K01                                              ! K0, K1 of the evanescent terms, in place of IK01A
-      
+      USE INFG3D_Open, ONLY: INFGREEN3D
+
       IMPLICIT NONE
-   
+
       ! ..... Public Subroutines ...................................................................................................
 
       PUBLIC :: FINGREEN3D
+
+      ! Deep-water switch (Deep_water_switch in ControlFile.in; 0 = off). At a finite, non-zero frequency with
+      ! nu*h >= DEEP_NUH, FINGREEN3D returns the deep-water Green function (INFGREEN3D) instead of the finite-depth
+      ! series. The wave number of the incident wave and the rest of the solution stay those of finite depth.
+      ! Measured on the OC3 spar (draft 120 m, h = 320 m): the effect of the bottom on a row of the influence matrix
+      ! stays at 0.1-0.4% from nu*h = 5 up, so the switch trades that change for the cost of the series.
+      REAL*8,PUBLIC,SAVE:: DEEP_NUH=0.D0
 
       ! Limit of nu*h for LINTON, shared by the ladders of FINGREEN3D_R and FIELD_SERIES, see FINGREEN3D_R
       REAL*8,PARAMETER,PRIVATE:: VHLIN=50.D0
@@ -93,6 +101,36 @@
 
       SUBROUTINE FINGREEN3D(XF,XP,YF,YP,ZF,ZP,V,WVN,NK,H,GRN,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE,GRNP,FLAGP)
 
+! The finite-depth Green function (FINGREEN3D_SERIES), or, with the deep-water switch on (DEEP_NUH > 0) at a finite,
+! non-zero frequency with nu*h >= DEEP_NUH, the deep-water one (INFGREEN3D), which returns GRN in the same form. The
+! switch sits in this wrapper, and the series routine is kept out of line (NOINLINE), so that the series routine is
+! compiled exactly as before: with the switch off, the results stay bit-identical (inlined, its round-off moved by
+! about 1e-12 relative).
+      INTEGER,INTENT(IN):: NK,FLAG
+      REAL*8,INTENT(IN):: XF,XP,YF,YP,ZF,ZP,V,WVN(1:NK),H
+      COMPLEX*16,INTENT(OUT):: GRN(4)
+      REAL*8,INTENT(IN),OPTIONAL:: RR_DECIDE
+      LOGICAL,INTENT(IN),OPTIONAL:: FIELD,FIELD_DIPOLE
+      COMPLEX*16,INTENT(OUT),OPTIONAL:: GRNP(4)
+      INTEGER,INTENT(IN),OPTIONAL:: FLAGP
+      INTEGER FLAGB
+
+        IF (DEEP_NUH.GT.0.D0.AND.ABS(V).GE.1.E-8.AND.ABS(V+1.D0).GE.1.E-8.AND.V*H.GE.DEEP_NUH) THEN
+          CALL INFGREEN3D(XF,XP,YF,YP,ZF,ZP,V,GRN,FLAG)
+          IF (PRESENT(GRNP)) THEN
+            FLAGB=FLAG
+            IF (PRESENT(FLAGP)) FLAGB=FLAGP
+            CALL INFGREEN3D(XP,XF,YP,YF,ZP,ZF,V,GRNP,FLAGB)
+          ENDIF
+        ELSE
+          CALL FINGREEN3D_SERIES(XF,XP,YF,YP,ZF,ZP,V,WVN,NK,H,GRN,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE,GRNP,FLAGP)
+        ENDIF
+
+      END SUBROUTINE FINGREEN3D
+
+      SUBROUTINE FINGREEN3D_SERIES(XF,XP,YF,YP,ZF,ZP,V,WVN,NK,H,GRN,FLAG,RR_DECIDE,FIELD,FIELD_DIPOLE,GRNP,FLAGP)
+!DIR$ ATTRIBUTES NOINLINE :: FINGREEN3D_SERIES
+
       INTEGER,INTENT(IN):: NK,FLAG
       REAL*8,INTENT(IN),OPTIONAL:: RR_DECIDE                       ! Horizontal distance at which the series is chosen, see FINGREEN3D_R
       LOGICAL,INTENT(IN),OPTIONAL:: FIELD                          ! Field points of a difference stencil, see FINGREEN3D_R
@@ -127,7 +165,8 @@
           GOTO 200
 
         ELSE
-            
+
+
           IF (PRESENT(GRNP)) THEN
             FLAGB=FLAG
             IF (PRESENT(FLAGP)) FLAGB=FLAGP
@@ -199,7 +238,7 @@
 
 300     CONTINUE
         RETURN
-        END SUBROUTINE FINGREEN3D
+        END SUBROUTINE FINGREEN3D_SERIES
 !!-------------------------------------------------------------------------------!!
 !                      Level-1 (Top-level) driver subroutine                      !
 !!-------------------------------------------------------------------------------!!
