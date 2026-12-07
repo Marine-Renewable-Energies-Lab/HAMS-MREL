@@ -33,8 +33,8 @@ MODULE NearFieldDrift
    ! Moment origin. By default the second-order moments are about the space-fixed xr, the mean position of the body
    ! reference point: WAMIT v7.6 eqs. 15.53 to 15.57 and its output options 7 and 9 for i = 1 to 6 (WAMIT v7.6 manual,
    ! sec. 5.2). With moving_point they are about the point that moves with the body, xr + xi, which WAMIT writes as
-   ! i = -4, -5, -6 ("the moment about the moving origin", sec. 5.2) and which Nemoh v3.0.3 and HydroStar give (checked
-   ! on the OC3 Hywind test case of Kurnia and Ducrozet 2023). The two differ by P(xi x F^(1)), the moment_transfer of
+   ! i = -4, -5, -6 ("the moment about the moving origin", sec. 5.2) and which HydroStar gives (checked
+   ! on the OC3 Hywind spar). The two differ by P(xi x F^(1)), the moment_transfer of
    ! this module, with F^(1) = G + F_hs the first-order force of the fluid: G the dynamic pressure force and
    ! F_hs = -rho g A (xi_3 + y_f alpha_1 - x_f alpha_2) k the hydrostatic one. In the terms, xi x G is part of term IV
    ! (eq. 15.55) and xi x F_hs part of term V (eq. 15.57); moving_point leaves both out.

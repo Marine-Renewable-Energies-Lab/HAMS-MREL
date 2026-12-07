@@ -1,12 +1,10 @@
 """
-Compare the quadratic QTFs of HAMS-MREL with the exact reference of the sharp truncated cylinder and with Nemoh's DUOK part.
+Compare the QTFs of HAMS-MREL with the exact reference of the sharp truncated cylinder and with a WAMIT .12d.
 
 Usage:
     python qtf_compare.py check
-    python qtf_compare.py <results> --reference <qtf_reference.csv> [--nemoh <folder of nemoh_* runs>] [--max-dw 0.3]
-    python qtf_compare.py <results> --potential <qtf_potential.csv> [--nemoh <folder>] [--max-dw 0.3] [--exclude LO HI]
-    python qtf_compare.py <results> --against-nemoh <folder> [--hull oc4] [--reading as-is|conj|-1|-conj] [--max-dw 0.3]
-                          [--exclude LO HI]
+    python qtf_compare.py <results> --reference <qtf_reference.csv> [--max-dw 0.3]
+    python qtf_compare.py <results> --potential <qtf_potential.csv> [--max-dw 0.3] [--exclude LO HI]
     python qtf_compare.py <results> --direct [<qtf_potential.csv>] [--max-dw 0.3] [--exclude LO HI] [--by-omega]
                           (the IRSP cases q_sharp_direct_irsp*_m1 need --max-dw 2: their Omega reach 1.6 rad/s)
     python qtf_compare.py <results> --direct-sum <qtf_potential_sum.csv> [--exclude LO HI]
@@ -15,8 +13,6 @@ Usage:
                           (the q_*indsum* cases of the sum-frequency indirect method, Phase 6b)
     python qtf_compare.py <results> --motion <qtf_motion.csv> [<qtf_motion_sum.csv>] [--exclude LO HI]
                           (the q_*motion* cases of the second-order motion, Phase 6c)
-    python qtf_compare.py <results> --against-nemoh <folder> --kernel sum [--hull sharp|oc4] [--reading ...] [--exclude LO HI]
-                          (QTF_Indirect.11s against Nemoh's OUT_QTFP_N.dat of the nemoh_*_free_fs_* runs)
     python qtf_compare.py <results> --against-wamit <file.12d> [--hull oc4w] [--reading as-is|conj|-1|-conj]
                           [--max-dw 0.3] [--max-omega 1.90] [--exclude LO HI]
 
@@ -29,20 +25,13 @@ Error measure. For one case, kernel and quantity, over the pairs omega_i <= omeg
 where omega_j - omega_i <= max-dw): |HAMS - exact| / max |exact| on each pair; the table gives its maximum and median over the
 pairs, per mesh. Normalising by the largest value of the set keeps pairs where the QTF passes through zero from dominating.
 
-Nemoh. OUT_QTFM_N.dat and OUT_QTFP_N.dat (w1 w2 beta1 beta2 DOF Mod Pha Re/(rho g) Im/(rho g)) list w1 >= w2. Nemoh's
-documentation does not fix the conjugation of the off-diagonal values against this convention, so both readings, the value
-as T(w1, w2), its conjugate, and both with the sign changed (a wave of another phase flips T+), are compared with the exact
-reference, and the closest is reported and used, with a warning if even that one has a median error above 50%. Only the
-documented output files are read.
-
 Potential part (--potential). The CSV is from `truncated_cylinder_reference.py qtf-potential`: the quadratic T-_ij (the
 columns of the quadratic reference, so --reference is not needed) and the five body-forcing terms of T_pot,ij
 (FK, ID, B1, B2, B3, columns <quantity>_<term>_re/_im), difference kernel, omega_i <= omega_j. The reference total of
 QTF_Indirect.11d is the quadratic part plus the terms. For each q_sharp_* case (`drift_convergence.py --qtf-potential`) it
 compares QTF_Indirect.11d with that total, .11d - .10d with the sum of the terms, and each term of QTF_PotentialTerms.txt
 (16 digits, conjugated back) with its reference; the scale of a term is the larger of its own and the potential part's
-largest abs over the pairs, so that a term that is small everywhere is not measured against itself. Nemoh's OUT_QTFM_N.dat
-of a DUOK + HASBO run (body forcing, no free-surface integral) is compared with the reference total, readings as above.
+largest abs over the pairs, so that a term that is small everywhere is not measured against itself.
 For a q_sharp_full_* case (qtf_terms = full, 19-column terms file) the reference total and potential part include the
 free-surface integral, and a row FS compares FS_inner + FS_outer with the reference column FS (CSV of qtf-potential
 --free-surface); `check` tests it (fs_columns).
@@ -73,11 +62,7 @@ Indirect sum frequency (--indirect-sum REF). REF is the CSV of the --direct-sum 
 potential part, and from QTF_PotentialTermsSum.txt (16 digits; FK, ID, B1, B2, B3, FS_inner, FS_outer) the sum of the terms
 with the exact potential part and FS_inner + FS_outer with the exact free-surface part, |HAMS - exact| / max |exact| over
 the pairs omega_i <= omega_j; a case that also has QTF_Direct.12s (qtf_direct = 1) gets the in-run row .11s-12s,
-|.11s - .12s| / max |.12s|. `check` tests it (indirect_sum_reader). With --against-nemoh --kernel sum the same .11s is
-compared with Nemoh's OUT_QTFP_N.dat (DUOK + HASBO + HASFS + ASYMP) of nemoh_<hull>_free_fs_m<k> over every pair
-omega_i <= omega_j, the matrix being symmetric (Nemoh documentation, doc/source/input-output.rst): no conjugate between
-the halves; the reading of Nemoh's value is fixed as for the difference (as-is) and never chosen by agreement with HAMS;
-`check` tests it (nemoh_sum_reader).
+|.11s - .12s| / max |.12s|. `check` tests it (indirect_sum_reader).
 
 Second-order motion (--motion REF [REF]). REF is a CSV of `truncated_cylinder_reference.py qtf-motion` (--kernel diff, sum,
 or one of each): xi_1, xi_3, xi_5 of the free sharp cylinder on the surge spring and damper of the motion cases (100 s), from
@@ -92,15 +77,15 @@ validation leaves out 0.75 to 0.80 rad/s). `check` tests it (motion_compare).
 
 WAMIT (--against-wamit). A WAMIT numeric .12d (difference QTF; one header line, then PER_i PER_j BETA_i BETA_j I Mod Pha Re
 Im, periods in s, nondimensional by rho g L^k with L = 1 m: the layout HAMS writes for .10d and .11d) is read "as written":
-omega = 2 pi / PER (snapped to the HAMS grid, as the periods have 5 digits), and the value taken in the convention of the
-HAMS files (WAMIT's e^{+i omega t}, which HAMS writes by conjugating), so both are conjugated back alike. It holds one half
-of the square (omega_i >= omega_j); the other half is its conjugate. For each q_<hull>_* case, QTF_Indirect.11d (quadratic
-+ body forcing) and QTF_Quadratic.10d (quadratic only) are compared with it, |HAMS - WAMIT| / max |WAMIT|, max and median,
-over the pairs of the HAMS file with omega <= max-omega: those off the diagonal, those with 0 < omega_j - omega_i <= max-dw,
-and the diagonal (the mean drift, real) alone. The reading is fixed ("as-is" by default) and never chosen by agreement;
-another reading is only named in a WARNING when it fits much better off the diagonal, as for --against-nemoh. The diagonal
-fixes the sign (a reading "-1" fails there) but not the conjugation (the diagonal is real); the median ratio Re(HAMS) /
-Re(WAMIT) on the diagonal is printed per quantity.
+omega = 2 pi / PER (snapped to the HAMS grid, as the periods have 5 digits), and the value taken in the convention of the HAMS
+files (WAMIT's e^{+i omega t}, which HAMS writes by conjugating), so both are conjugated back alike. It holds one half of the
+square (omega_i >= omega_j); the other half is its conjugate. For each q_<hull>_* case, QTF_Indirect.11d (quadratic + body
+forcing) and QTF_Quadratic.10d (quadratic only) are compared with it, |HAMS - WAMIT| / max |WAMIT|, max and median, over the
+pairs of the HAMS file with omega <= max-omega: those off the diagonal, those with 0 < omega_j - omega_i <= max-dw, and the
+diagonal (the mean drift, real) alone. The reading of the value v is fixed (READINGS: "as-is" by default, its conjugate, or
+either with the sign changed) and never chosen by agreement; another reading is only named in a WARNING when it fits much
+better off the diagonal (WARN_READING_RATIO). The diagonal fixes the sign (a reading "-1" fails there) but not the conjugation
+(the diagonal is real); the median ratio Re(HAMS) / Re(WAMIT) on the diagonal is printed per quantity.
 """
 import argparse
 import csv
@@ -139,24 +124,6 @@ def read_hams(path):
             if len(p) != 9 or float(p[2]) != 0.0 or float(p[3]) != 0.0:
                 continue
             out[(round(float(p[0]), 4), round(float(p[1]), 4), int(p[4]))] = complex(float(p[7]), -float(p[8]))
-    return out
-
-
-def read_nemoh(path):
-    """{(w1, w2, dof): value/(rho g)} as written, heading pair (0, 0)."""
-    out = {}
-    if not os.path.exists(path):
-        return out
-    with open(path) as f:
-        for line in f:
-            p = line.split()
-            try:
-                vals = [float(x) for x in p]
-            except ValueError:
-                continue
-            if len(vals) != 9 or vals[2] != 0.0 or vals[3] != 0.0:
-                continue
-            out[(round(vals[0], 4), round(vals[1], 4), int(vals[4]))] = complex(vals[7], vals[8])
     return out
 
 
@@ -263,7 +230,7 @@ def _term(terms, t):
     return value
 
 
-def compare_potential(results, path, nemoh, max_dw, exclude=None):
+def compare_potential(results, path, max_dw, exclude=None):
     """The --potential tables; see the module docstring. exclude (lo, hi): leave out the pairs with omega_i or omega_j
     in [lo, hi] from the max and median, keeping the scales of all the pairs."""
     ref = read_potential_reference(path, max_dw)
@@ -314,31 +281,6 @@ def compare_potential(results, path, nemoh, max_dw, exclude=None):
                 exact = {p: v for p, v in exact.items() if kept(p)}
                 cells.append(_potential_cell({p: source(p[0], p[1], index) for p in exact}, exact, scale))
             print("%-24s %-6s %18s %18s %18s" % (case, label, *cells))
-    if nemoh:
-        print("\nNemoh DUOK + HASBO against the exact total (quadratic + body forcing); reading chosen by the smaller median")
-        for folder in sorted(glob.glob(os.path.join(nemoh, "nemoh_sharp_*"))):
-            name = os.path.basename(folder)
-            motion = "fixed" if "_fixed_" in name else "free"
-            table = read_nemoh(os.path.join(folder, "results", "QTF", "OUT_QTFM_N.dat"))
-            if not table:
-                continue
-            if motion not in ref:
-                print("%-24s no reference for the %s body in %s" % (name, motion, path))
-                continue
-            best = None
-            for label, conjugate, sign in READINGS:
-                cells, medians = [], []
-                for q, index in QUANTITIES:
-                    exact = {p: v[q] for p, v in ref[motion]["total"].items()}
-                    scale = max(abs(v) for v in exact.values()) if exclude else None
-                    exact = {p: v for p, v in exact.items() if kept(p)}
-                    e = errors_of(nemoh_values(table, index, "diff", conjugate, sign), exact, scale)
-                    cells.append("%7.2f %7.2f" % (100 * e[0], 100 * e[1]) if e else "-")
-                    medians.append(e[1] if e else np.inf)
-                if best is None or sum(medians) < best[0]:
-                    best = (sum(medians), label, cells, max(medians))
-            print("%-24s %-6s %16s %16s %16s%s" % (name, best[1], *best[2],
-                                                    "  WARNING: no reading within 50%" if best[3] > 0.5 else ""))
     return 0
 
 
@@ -790,135 +732,8 @@ def compare_motion(results, paths, exclude=None):
 READINGS = (("as-is", False, 1.0), ("conj", True, 1.0), ("-1", False, -1.0), ("-conj", True, -1.0))
 
 
-def compare_against_nemoh(results, nemoh, max_dw, exclude=None, hull="oc4", reading="as-is", kernel="diff"):
-    """The --against-nemoh table, for a hull without an exact reference: QTF_Indirect.11d of each q_<hull>_<motion>_m<k>
-    case against OUT_QTFM_N.dat of nemoh_<hull>_<motion>_m<k> (DUOK + HASBO, the same mesh), |HAMS - Nemoh| / max |Nemoh|
-    over the pairs omega_i <= omega_j of the HAMS file with omega_j - omega_i <= max_dw, max and median, percent. Nemoh's
-    values are taken under one fixed reading, "as-is" by default: the one the sharp-cylinder runs established against the
-    exact reference. With no reference here, the reading is never chosen by agreement with HAMS, which would hide a sign or
-    conjugation error of either code; the other readings are only computed to print a WARNING when one of them has a sum of
-    medians under WARN_READING_RATIO of the fixed reading's. exclude (lo, hi) as in compare_potential.
-    kernel "sum": QTF_Indirect.11s of each q_<hull>_indsum_free_m<k> case (qtf_terms = full) against OUT_QTFP_N.dat of
-    nemoh_<hull>_free_fs_m<k> (DUOK + HASBO + HASFS + ASYMP, NEMOH_QTF_TERMS[3]), over every pair omega_i <= omega_j
-    (the diagonal included; max_dw does not apply), the matrix being symmetric (Nemoh documentation, doc/source/
-    input-output.rst, "Quadratic Transfer Function": lower triangle written, symmetric for the sum frequency), so the
-    upper triangle is the same value, no conjugate.
-    Returns the rows (case, [(max, median) or None per quantity], warning or None)."""
-    fixed = [r for r in READINGS if r[0] == reading]
-    if not fixed:
-        raise ValueError("unknown Nemoh reading " + str(reading))
-    sum_ = kernel == "sum"
-    if sum_:
-        print("HAMS QTF_Indirect.11s against Nemoh DUOK + HASBO + HASFS + ASYMP, %s: |HAMS - Nemoh| / max |Nemoh| over the "
-              "pairs omega_i <= omega_j, max and median, percent; Nemoh reading %s" % (hull, reading))
-    else:
-        print("HAMS QTF_Indirect.11d against Nemoh DUOK + HASBO, %s: |HAMS - Nemoh| / max |Nemoh| over the pairs, max and "
-              "median, percent; omega_j - omega_i <= %.2f rad/s; Nemoh reading %s" % (hull, max_dw, reading))
-    if exclude:
-        print("Pairs with omega_i or omega_j in [%.3f, %.3f] rad/s left out; scales from all the pairs" % tuple(exclude))
-    print("%-24s %16s %16s %16s" % ("case", "F_x", "F_z", "M_y"))
-    rows = []
-    hams_file, nemoh_file = ("QTF_Indirect.11s", "OUT_QTFP_N.dat") if sum_ else ("QTF_Indirect.11d", "OUT_QTFM_N.dat")
-    for folder in sorted(glob.glob(os.path.join(results, "q_%s_*indsum*" % hull if sum_ else "q_%s_*" % hull))):
-        case = os.path.basename(folder)
-        if not sum_ and "indsum" in case:
-            continue   # a q_*indsum* case has its own partner, nemoh_<hull>_free_fs_m<k>, under kernel "sum"
-        partner = os.path.join(nemoh, "nemoh_" + (case[2:].replace("_indsum_free_", "_free_fs_") if sum_ else case[2:]))
-        hams = read_hams(os.path.join(folder, "output", "Wamit_format", hams_file))
-        table = read_nemoh(os.path.join(partner, "results", "QTF", nemoh_file))
-        if not hams or not table:
-            print("%-24s %s" % (case, "no " + hams_file if not hams else "no %s" % os.path.basename(partner)))
-            continue
-        pairs_all = sorted(set((min(w1, w2), max(w1, w2)) for w1, w2, _ in hams if sum_ or abs(w2 - w1) <= max_dw + 1e-9))
-        kept = [p for p in pairs_all if not exclude or not any(exclude[0] - 1e-9 <= w <= exclude[1] + 1e-9 for w in p)]
-
-        def cells_of(conjugate, sign):
-            cells = []
-            for _, index in QUANTITIES:
-                values = nemoh_values(table, index, kernel, conjugate, sign)
-                if not all(p in values for p in pairs_all):
-                    cells.append(None)
-                    continue
-                scale = max(abs(values[p]) for p in pairs_all)
-                e = errors_of({p: lookup(hams, p[0], p[1], index, kernel) for p in kept}, {p: values[p] for p in kept}, scale)
-                cells.append(e[:2] if e else None)
-            return cells, sum(c[1] if c else np.inf for c in cells)
-        cells, score = cells_of(*fixed[0][1:])
-        warning = None
-        for label, conjugate, sign in READINGS:
-            if label == reading:
-                continue
-            other = cells_of(conjugate, sign)[1]
-            if other < WARN_READING_RATIO * score:
-                warning = "WARNING: reading %s fits much better (sum of medians %.2f%% against %.2f%%)" % (
-                    label, 100 * other, 100 * score)
-        rows.append((case, cells, warning))
-        print("%-24s %16s %16s %16s%s" % (case, *["%7.2f %7.2f" % (100 * c[0], 100 * c[1]) if c else "-" for c in cells],
-                                          "  " + warning if warning else ""))
-    return rows
-
-
 # A reading other than the fixed one is reported when its sum of medians is below this fraction of the fixed reading's
 WARN_READING_RATIO = 0.2
-
-
-def check_against_nemoh():
-    """compare_against_nemoh on a temporary fixture: a HAMS .11d (conj(T), both halves of the square) and a Nemoh file (T as
-    written, w1 >= w2) of the same T: errors 0 under the default "as-is" reading. Nemoh written conjugated: a large error under
-    "as-is", with a warning naming "conj", and errors 0 with reading = "conj". A Nemoh run missing is noted."""
-    import contextlib
-    import io
-    import tempfile
-    grid = (0.4, 0.5, 0.6)
-    rng = np.random.default_rng(5)
-    t = {(wi, wj): {index: complex(*rng.normal(size=2)) for _, index in QUANTITIES} for wi in grid for wj in grid if wi <= wj}
-    for p in t:
-        if p[0] == p[1]:
-            t[p] = {index: complex(v.real, 0.0) for index, v in t[p].items()}
-
-    def value(wi, wj, index):
-        return t[(wi, wj)][index] if wi <= wj else t[(wj, wi)][index].conjugate()
-    with tempfile.TemporaryDirectory() as d:
-        for motion, conjugate in (("fixed", False), ("free", True)):
-            folder = os.path.join(d, "results", "q_oc4_%s_m1" % motion, "output", "Wamit_format")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "QTF_Indirect.11d"), "w") as f:
-                for wi in grid:
-                    for wj in grid:
-                        for _, index in QUANTITIES:
-                            v = value(wi, wj, index).conjugate()
-                            f.write("%14.6E%14.6E%14.6E%14.6E%6d%14.6E%14.6E%14.6E%14.6E\n" % (
-                                wi, wj, 0.0, 0.0, index, abs(v), 0.0, v.real, v.imag))
-            folder = os.path.join(d, "nemoh", "nemoh_oc4_%s_m1" % motion, "results", "QTF")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "OUT_QTFM_N.dat"), "w") as f:
-                f.write("# header\n")
-                for w1 in grid:
-                    for w2 in grid:
-                        if w1 < w2:
-                            continue
-                        for _, index in QUANTITIES:
-                            v = value(w1, w2, index)
-                            v = v.conjugate() if conjugate else v
-                            f.write("%.6E %.6E 0. 0. %d %.6E 0. %.9E %.9E\n" % (w1, w2, index, abs(v), v.real, v.imag))
-        os.makedirs(os.path.join(d, "results", "q_oc4_free_m2", "output", "Wamit_format"))
-        with open(os.path.join(d, "results", "q_oc4_free_m2", "output", "Wamit_format", "QTF_Indirect.11d"), "w") as f:
-            f.write("%14.6E%14.6E%14.6E%14.6E%6d%14.6E%14.6E%14.6E%14.6E\n" % (0.4, 0.4, 0.0, 0.0, 1, 1.0, 0.0, 1.0, 0.0))
-        text = io.StringIO()
-        with contextlib.redirect_stdout(text):
-            rows = compare_against_nemoh(os.path.join(d, "results"), os.path.join(d, "nemoh"), 0.3)
-            conj_rows = compare_against_nemoh(os.path.join(d, "results"), os.path.join(d, "nemoh"), 0.3, reading="conj")
-    found = {case: (cells, warning) for case, cells, warning in rows}
-    as_is = max(c[0] for c in found["q_oc4_fixed_m1"][0])
-    wrong = min(c[1] for c in found["q_oc4_free_m1"][0])
-    conj = max(c[0] for case, cells, _ in conj_rows if case == "q_oc4_free_m1" for c in cells)
-    assert as_is <= 1e-5 and found["q_oc4_fixed_m1"][1] is None, "as-is fixture: %s" % (found["q_oc4_fixed_m1"],)
-    assert wrong > 0.1 and found["q_oc4_free_m1"][1] and "conj" in found["q_oc4_free_m1"][1], \
-        "the conjugated fixture under as-is: %s" % (found["q_oc4_free_m1"],)
-    assert conj <= 1e-5, "the conjugated fixture under conj: %g" % conj
-    assert "Nemoh reading as-is" in text.getvalue() and "no nemoh_oc4_free_m2" in text.getvalue(), "header or missing note"
-    return ("as-is fixture max %.1e %%, conjugated fixture %.0f %% median under as-is with a warning and %.1e %% under conj, "
-            "missing run noted" % (100 * as_is, 100 * wrong, 100 * conj))
 
 
 def read_wamit(path):
@@ -1005,7 +820,7 @@ def compare_against_wamit(results, path, max_dw, max_omega=1.90, exclude=None, h
             def cells_of(chosen, conjugate, sign):
                 cells = []
                 for _, index in QUANTITIES:
-                    values = nemoh_values(wamit, index, "diff", conjugate, sign)
+                    values = reading_values(wamit, index, "diff", conjugate, sign)
                     if not chosen or not all(p in values for p in chosen):
                         cells.append(None)
                         continue
@@ -1018,7 +833,7 @@ def compare_against_wamit(results, path, max_dw, max_omega=1.90, exclude=None, h
                 return cells, sum(c[1] if c else np.inf for c in cells)
             ratios = []
             for _, index in QUANTITIES:
-                values = nemoh_values(wamit, index, "diff", *fixed[0][1:])
+                values = reading_values(wamit, index, "diff", *fixed[0][1:])
                 r = []
                 for p in sets[2][1]:
                     h = lookup(hams, p[0], p[1], index, "diff")
@@ -1127,8 +942,9 @@ def check_against_wamit():
             % (100 * worst, ratio, 100 * off10, 100 * conj_worst))
 
 
-def nemoh_values(table, index, kernel, conjugate, sign=1.0):
-    """(wi, wj) -> T(wi, wj) under the reading of Nemoh's value v as T(w1, w2) = sign * v, or sign * conj(v)."""
+def reading_values(table, index, kernel, conjugate, sign=1.0):
+    """(wi, wj) -> T(wi, wj) of a table holding one half of the square, under the reading of its value v as T(w1, w2) =
+    sign * v, or sign * conj(v) (READINGS)."""
     out = {}
     for (w1, w2, dof), v in table.items():
         if dof != index:
@@ -1198,7 +1014,7 @@ def check_compare_potential():
                 f.close()
         text = io.StringIO()
         with contextlib.redirect_stdout(text):
-            compare_potential(os.path.join(d, "results"), ref_path, None, 0.3)
+            compare_potential(os.path.join(d, "results"), ref_path, 0.3)
     lines = text.getvalue().splitlines()
     good = [l for l in lines if l.startswith("q_sharp_free_src_m1 ")]
     bad = [l for l in lines if l.startswith("q_sharp_free_src_m2 ") and l.split()[1] in ("ID", "B2")]
@@ -1369,7 +1185,7 @@ def check_fs_columns():
     def run(results, reference):
         text = io.StringIO()
         with contextlib.redirect_stdout(text):
-            compare_potential(results, reference, None, 0.3)
+            compare_potential(results, reference, 0.3)
         return text.getvalue().splitlines()
 
     def worst(lines, case, labels):
@@ -1641,74 +1457,6 @@ def check_indirect_sum_reader():
     return "3-row .11s read as T in either order, exact fixture 0.00 in five rows, .12s scaled by 1.02 seen as %.2f%% in .11s-12s only" % shown
 
 
-def check_nemoh_sum_reader():
-    """A Nemoh sum-frequency QTF written by hand in the layout of the Nemoh documentation (doc/source/input-output.rst, table
-    tab:QTF: w1 w2 beta1 beta2 DoF |QTF|/rho g, arg, Re, Im; the lower triangle w1 >= w2; the sum-frequency matrix is
-    symmetric): read_nemoh reads it, nemoh_values with the sum kernel fills the upper triangle with the same value (no
-    conjugate), and compare_against_nemoh(kernel = "sum") of a HAMS .11s of the same T (conj(T), both orders) in
-    q_oc4_indsum_free_m1 against nemoh_oc4_free_fs_m1 reads 0 under "as-is". The same Nemoh file written conjugated reads
-    a large error with a warning naming "conj". A HAMS case without its Nemoh run is noted, and all the pairs, the diagonal
-    included, are compared."""
-    import contextlib
-    import io
-    import tempfile
-    grid = (0.4, 0.5, 0.6)
-    rng = np.random.default_rng(11)
-    t = {(wi, wj): {index: complex(*rng.normal(size=2)) for _, index in QUANTITIES} for wi in grid for wj in grid if wi <= wj}
-
-    def value(wi, wj, index):
-        return t[(min(wi, wj), max(wi, wj))][index]
-    with tempfile.TemporaryDirectory() as d:
-        for hull, conjugate in (("oc4", False), ("sharp", True)):
-            folder = os.path.join(d, "results", "q_%s_indsum_free_m1" % hull, "output", "Wamit_format")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "QTF_Indirect.11s"), "w") as f:
-                for wi in grid:
-                    for wj in grid:
-                        for _, index in QUANTITIES:
-                            v = value(wi, wj, index).conjugate()
-                            f.write("%14.6E%14.6E%14.6E%14.6E%6d%14.6E%14.6E%14.6E%14.6E\n" % (
-                                wi, wj, 0.0, 0.0, index, abs(v), 0.0, v.real, v.imag))
-            folder = os.path.join(d, "nemoh", "nemoh_%s_free_fs_m1" % hull, "results", "QTF")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "OUT_QTFP_N.dat"), "w") as f:
-                for w1 in grid:
-                    for w2 in grid:
-                        if w1 < w2:
-                            continue
-                        for _, index in QUANTITIES:
-                            v = value(w1, w2, index)
-                            v = v.conjugate() if conjugate else v
-                            f.write("%.6E %.6E 0. 0. %d %.6E %.6E %.9E %.9E\n" % (
-                                w1, w2, index, abs(v), np.degrees(np.angle(v)), v.real, v.imag))
-        os.makedirs(os.path.join(d, "results", "q_oc4_indsum_free_m2", "output", "Wamit_format"))
-        with open(os.path.join(d, "results", "q_oc4_indsum_free_m2", "output", "Wamit_format", "QTF_Indirect.11s"), "w") as f:
-            f.write("%14.6E%14.6E%14.6E%14.6E%6d%14.6E%14.6E%14.6E%14.6E\n" % (0.4, 0.4, 0.0, 0.0, 1, 1.0, 0.0, 1.0, 0.0))
-        table = read_nemoh(os.path.join(d, "nemoh", "nemoh_oc4_free_fs_m1", "results", "QTF", "OUT_QTFP_N.dat"))
-        assert len(table) == 6 * len(QUANTITIES), "6 lower-triangle pairs per DoF: %d" % len(table)
-        values = nemoh_values(table, 3, "sum", False)
-        assert values[(0.4, 0.6)] == values[(0.6, 0.4)] == table[(0.6, 0.4, 3)], "the sum matrix is symmetric, no conjugate"
-        text = io.StringIO()
-        with contextlib.redirect_stdout(text):
-            rows = compare_against_nemoh(os.path.join(d, "results"), os.path.join(d, "nemoh"), 0.3, hull="oc4", kernel="sum")
-            conj_rows = compare_against_nemoh(os.path.join(d, "results"), os.path.join(d, "nemoh"), 0.3, hull="sharp",
-                                              kernel="sum")
-            fixed_rows = compare_against_nemoh(os.path.join(d, "results"), os.path.join(d, "nemoh"), 0.3, hull="sharp",
-                                               kernel="sum", reading="conj")
-    found = {case: (cells, warning) for case, cells, warning in rows}
-    exact = max(c[0] for c in found["q_oc4_indsum_free_m1"][0])
-    wrong = min(c[1] for case, cells, _ in conj_rows for c in cells)
-    warned = [w for _, _, w in conj_rows][0]
-    conj = max(c[0] for _, cells, _ in fixed_rows for c in cells)
-    assert exact <= 1e-5 and found["q_oc4_indsum_free_m1"][1] is None, "as-is fixture: %s" % (found,)
-    assert wrong > 0.1 and warned and "conj" in warned, "the conjugated fixture under as-is: %s %s" % (wrong, warned)
-    assert conj <= 1e-5, "the conjugated fixture under conj: %g" % conj
-    assert "QTF_Indirect.11s" in text.getvalue() and "no nemoh_oc4_free_fs_m2" in text.getvalue(), "header or missing note"
-    assert "pairs omega_i <= omega_j" in text.getvalue(), "all the pairs of the sum"
-    return ("as-is fixture max %.1e %%, conjugated file %.0f %% median under as-is with a warning and %.1e %% under conj, "
-            "missing run noted" % (100 * exact, 100 * wrong, 100 * conj))
-
-
 def check_motion_compare():
     """read_motion and compare_motion on a fixture: reference CSVs of qtf-motion (kernels diff and sum, three frequencies,
     six pairs each) and a case q_sharp_motion_free_m1 whose QTF_Motion files hold conj(xi) of the same values in both orders
@@ -1799,27 +1547,21 @@ def main(argv=None):
     if argv is None and sys.argv[1:2] in (["check"], ["--self-test"]):
         print("compare_potential    %s" % check_compare_potential())
         print("fs_columns           %s" % check_fs_columns())
-        print("against_nemoh        %s" % check_against_nemoh())
         print("against_wamit        %s" % check_against_wamit())
         print("compare_direct       %s" % check_compare_direct())
         print("compare_direct_fs    %s" % check_compare_direct_fs())
         print("compare_direct_sum   %s" % check_compare_direct_sum())
         print("indirect_sum_reader  %s" % check_indirect_sum_reader())
-        print("nemoh_sum_reader     %s" % check_nemoh_sum_reader())
         print("motion_compare       %s" % check_motion_compare())
         return 0
     parser.add_argument("results")
     parser.add_argument("--reference", help="CSV of truncated_cylinder_reference.py qtf (needed without --potential)")
     parser.add_argument("--potential", help="CSV of truncated_cylinder_reference.py qtf-potential: compare QTF_Indirect.11d "
                                             "and QTF_PotentialTerms.txt")
-    parser.add_argument("--nemoh", help="folder holding nemoh_<hull>_<motion>_m<k>/results/QTF")
     parser.add_argument("--max-dw", type=float, default=0.3)
     parser.add_argument("--exclude", type=float, nargs=2, metavar=("LO", "HI"),
-                        help="with --potential, --against-nemoh or --motion: leave out the pairs with a frequency in [LO, HI] rad/s "
+                        help="with --potential, --against-wamit or --motion: leave out the pairs with a frequency in [LO, HI] rad/s "
                              "(a resonance band)")
-    parser.add_argument("--against-nemoh", metavar="FOLDER",
-                        help="compare QTF_Indirect.11d of q_<hull>_* with Nemoh's nemoh_<hull>_* under FOLDER (no exact "
-                             "reference)")
     parser.add_argument("--direct", nargs="?", const="", metavar="CSV",
                         help="compare QTF_Direct.12d of the q_*direct* cases with QTF_Indirect.11d of the same run, and, "
                              "given the CSV of truncated_cylinder_reference.py qtf-potential, both with the exact reference")
@@ -1835,21 +1577,16 @@ def main(argv=None):
                              "truncated_cylinder_reference.py qtf-motion (--kernel diff, sum or both); the pairs a file "
                              "leaves out (rcond < 1e-12) are not compared; --exclude LO HI leaves out a band "
                              "(off by default)")
-    parser.add_argument("--kernel", choices=("diff", "sum"), default="diff",
-                        help="with --against-nemoh: diff (default, .11d against OUT_QTFM_N.dat) or sum (.11s of the "
-                             "q_*indsum* cases against OUT_QTFP_N.dat of the nemoh_*_free_fs_* runs)")
     parser.add_argument("--by-omega", action="store_true",
                         help="with --direct: also the largest direct-indirect error at each difference frequency")
     parser.add_argument("--against-wamit", metavar="FILE",
                         help="compare QTF_Indirect.11d and QTF_Quadratic.10d of q_<hull>_* with a WAMIT .12d file")
-    parser.add_argument("--hull", help="with --against-nemoh or --against-wamit: the hull of the case names (default oc4, "
-                                       "or oc4w with --against-wamit)")
+    parser.add_argument("--hull", help="with --against-wamit: the hull of the case names (default oc4w)")
     parser.add_argument("--max-omega", type=float, default=1.90,
                         help="with --against-wamit: the largest omega of the pairs compared (default 1.90 rad/s)")
     parser.add_argument("--reading", choices=[label for label, _, _ in READINGS], default="as-is",
-                        help="with --against-nemoh: Nemoh's reading (default as-is, established on the sharp cylinder "
-                             "against the exact reference; never chosen by agreement with HAMS); with --against-wamit: "
-                             "WAMIT's (default as-is, as written)")
+                        help="with --against-wamit: the reading of WAMIT's value (default as-is, as written; never "
+                             "chosen by agreement with HAMS)")
     args = parser.parse_args(argv)
     if args.motion:
         rows = compare_motion(args.results, args.motion, args.exclude)
@@ -1867,12 +1604,8 @@ def main(argv=None):
         rows = compare_against_wamit(args.results, args.against_wamit, args.max_dw, args.max_omega, args.exclude,
                                      args.hull or "oc4w", args.reading)
         return 0 if rows else 1
-    if args.against_nemoh:
-        rows = compare_against_nemoh(args.results, args.against_nemoh, args.max_dw, args.exclude, args.hull or "oc4",
-                                     args.reading, args.kernel)
-        return 0 if rows else 1
     if args.potential:
-        return compare_potential(args.results, args.potential, args.nemoh, args.max_dw, args.exclude)
+        return compare_potential(args.results, args.potential, args.max_dw, args.exclude)
     if not args.reference:
         parser.error("--reference is needed without --potential")
     ref = read_reference(args.reference)
@@ -1893,28 +1626,6 @@ def main(argv=None):
                 cells.append("%7.2f %7.2f %s" % (100 * e[0], 100 * e[1], "" if e[2] == e[3] else "(%d/%d)" % e[2:]) if e
                              else "-")
             print("%-24s %-5s %-3s %18s %18s %18s" % (case, kernel, "", *cells))
-    if args.nemoh:
-        print("\nNemoh DUOK against the exact reference (same measure); reading chosen per kernel by the smaller median")
-        for folder in sorted(glob.glob(os.path.join(args.nemoh, "nemoh_sharp_*"))):
-            name = os.path.basename(folder)
-            motion = "fixed" if "_fixed_" in name else "free"
-            for kernel, fname in (("diff", "OUT_QTFM_N.dat"), ("sum", "OUT_QTFP_N.dat")):
-                table = read_nemoh(os.path.join(folder, "results", "QTF", fname))
-                if not table:
-                    continue
-                best = None
-                for label, conjugate, sign in READINGS:
-                    cells, medians = [], []
-                    for quantity, index in QUANTITIES:
-                        e = errors(nemoh_values(table, index, kernel, conjugate, sign), ref, motion, kernel, quantity,
-                                   args.max_dw)
-                        cells.append("%7.2f %7.2f" % (100 * e[0], 100 * e[1]) if e else "-")
-                        medians.append(e[1] if e else np.inf)
-                    score = sum(medians)
-                    if best is None or score < best[0]:
-                        best = (score, label, cells, max(medians))
-                print("%-24s %-5s %-6s %16s %16s %16s%s" % (name, kernel, best[1], *best[2],
-                                                            "  WARNING: no reading within 50%" if best[3] > 0.5 else ""))
     return 0
 
 

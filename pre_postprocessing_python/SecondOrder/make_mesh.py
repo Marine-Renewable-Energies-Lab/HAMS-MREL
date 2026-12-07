@@ -4,7 +4,6 @@ Generate a HAMS hull mesh and a matching Hydrostatic.in for a surface-piercing v
 Usage:
     python make_mesh.py cylinder --radius 10 --draft 10 --ntheta 32 --nz 6 --nr 6 --out HullMesh.pnl
     python make_mesh.py box --lx 20 --ly 10 --draft 5 --nx 10 --ny 5 --nz 4 --out HullMesh.pnl
-    python make_mesh.py cylinder --radius 10 --draft 10 --ntheta 32 --nz 6 --nr 6 --format nemoh --out hull.dat
     python make_mesh.py oc4 --multiple 1 [--model platform|wamit] [--out-dir folder]
 
 The hull has no lid, so the top row of nodes lies on z = 0. --x0 and --y0 shift the body in the horizontal plane. Every
@@ -24,10 +23,6 @@ as the external restoring, and the control surface C and free surface F as CSMes
 then prints the checks against the exact columns, the report and the WAMIT mesh of the OpenFAST run. Without --out-dir the
 files go to a temporary folder. --model wamit writes the mass, hydrostatic restoring and mooring of that WAMIT run
 (OC4W_*, the q_oc4w cases) instead of the report's platform; the meshes are the same.
-
---format nemoh writes the same nodes and panels in the mesh format of Nemoh v3. The vertex order is kept: it gives a right-hand
-normal into the fluid, as Nemoh documents, while HAMS computes the opposite normal from the same order. A triangle has its last
-node repeated, since that format only has four node panels. Hydrostatic.in is still written in the HAMS format.
 """
 
 import argparse
@@ -419,43 +414,6 @@ def write_mesh(path, mesh, isy=0, title="Hull Mesh File"):
         f.write("    --------------End %s---------------\n" % title)
 
 
-def write_nemoh_mesh(path, mesh, isym=0):
-    """Write a mesh in the format of Nemoh v3. A triangle has its last node repeated."""
-    with open(path, "w") as f:
-        f.write("2 %d\n" % isym)
-        for number, (x, y, z) in enumerate(mesh.nodes, start=1):
-            f.write("%d " % number + " ".join(NODE_FORMAT % c for c in (x, y, z)) + "\n")
-        f.write("0 0. 0. 0.\n")
-        for panel in mesh.panels:
-            f.write(" ".join("%d" % i for i in (panel + panel[-1:])[:4]) + "\n")
-        f.write("0 0 0 0\n")
-
-
-def free_surface_annulus(r_in, r_out, ntheta, nrows):
-    """The free surface z = 0 between the circles r_in and r_out, centred on the axis, as nrows rings of ntheta quadrilaterals
-    (uniform in radius, uniform in angle, the nodes of the ring at r_in on the angles of the hull waterline when ntheta is a
-    multiple of the hull's ntheta). The vertex order gives a right-hand normal -z, towards the fluid, the convention Nemoh
-    documents for the body mesh (doc/source/description.rst, "mesh ... with the normal direction towards fluid"; the free
-    surface mesh page, doc/source/input-output.rst "Free surface mesh file", gives none). Returns the mesh and the segments
-    of the two circles, (node, node) pairs, 1-based: the inner circle (the body waterline) first, then the outer one."""
-    if ntheta < 3 or nrows < 1 or not 0.0 < r_in < r_out:
-        raise ValueError("free_surface_annulus needs ntheta >= 3, nrows >= 1 and 0 < r_in < r_out")
-    mesh = Mesh()
-    radii = [r_in + (r_out - r_in) * i / nrows for i in range(nrows + 1)]
-
-    def point(i, j):
-        angle = 2.0 * math.pi * (j % ntheta) / ntheta
-        return (radii[i] * math.cos(angle), radii[i] * math.sin(angle), 0.0)
-    for i in range(nrows):
-        for j in range(ntheta):
-            mesh.add_panel([point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j)])
-    segments = []
-    for i in (0, nrows):
-        for j in range(ntheta):
-            segments.append((mesh.node(*point(i, j)), mesh.node(*point(i, j + 1))))
-    return mesh, segments
-
-
 def boundary_edges(mesh):
     """The edges used by exactly one panel, (start node, end node) as the panel runs, 1-based: the boundary of an open
     surface such as a free-surface mesh (open_edges is for a body, which is closed except at z = 0)."""
@@ -465,23 +423,6 @@ def boundary_edges(mesh):
             a, b = panel[k], panel[(k + 1) % len(panel)]
             use.setdefault((min(a, b), max(a, b)), []).append((a, b))
     return [directed[0] for directed in use.values() if len(directed) == 1]
-
-
-def write_nemoh_fs_mesh(path, mesh, segments, isym=0):
-    """Write a free-surface mesh in the format of Nemoh v3 (doc/source/input-output.rst, "Free surface mesh file", table
-    FSmesh): a first line isym (1 for a body half-mesh symmetric about xOz, else 0), the number of nodes, of panels and of
-    waterline segments; the nodes (ID x y z) closed by a line 0 0. 0. 0.; the panels (four node IDs each, a triangle has its
-    last node repeated, as in write_nemoh_mesh); the segments (two node IDs each); a last line 0 0 0 0."""
-    with open(path, "w") as f:
-        f.write("%d %d %d %d\n" % (isym, len(mesh.nodes), len(mesh.panels), len(segments)))
-        for number, (x, y, z) in enumerate(mesh.nodes, start=1):
-            f.write("%d " % number + " ".join(NODE_FORMAT % c for c in (x, y, z)) + "\n")
-        f.write("0 0. 0. 0.\n")
-        for panel in mesh.panels:
-            f.write(" ".join("%d" % i for i in (panel + panel[-1:])[:4]) + "\n")
-        for a, b in segments:
-            f.write("%d %d\n" % (a, b))
-        f.write("0 0 0 0\n")
 
 
 def write_matrix(f, matrix):
@@ -518,7 +459,7 @@ def write_hydrostatic(path, hydro, x0, y0, external_restoring=None, external_dam
         write_matrix(f, external)
 
 
-def write_body(mesh, polygon, draft, x0, y0, half_y, mesh_path, hydro_path, external_restoring=None, mesh_format="hams",
+def write_body(mesh, polygon, draft, x0, y0, half_y, mesh_path, hydro_path, external_restoring=None,
               external_damping=None):
     """Check and write a mesh centred on the origin, and its hydrostatics. Returns the written mesh and hydrostatics."""
     if half_y:
@@ -528,10 +469,7 @@ def write_body(mesh, polygon, draft, x0, y0, half_y, mesh_path, hydro_path, exte
     mesh = mesh.shifted(x0, y0)
     check_normals(mesh, (x0, y0 + (draft / 2.0 if half_y else 0.0), -draft / 2.0))
     hydro = hydrostatics(polygon, draft)
-    if mesh_format == "nemoh":
-        write_nemoh_mesh(mesh_path, mesh, 1 if half_y else 0)
-    else:
-        write_mesh(mesh_path, mesh, 1 if half_y else 0)
+    write_mesh(mesh_path, mesh, 1 if half_y else 0)
     write_hydrostatic(hydro_path, hydro, x0, y0, external_restoring, external_damping)
     return mesh, hydro
 
@@ -631,9 +569,8 @@ def write_submerged_cylinder(mesh_path, hydro_path, radius, top, height, ntheta,
 # The OC4-DeepCwind semisubmersible of Robertson et al. (2014), Definition of the Semisubmersible Floating System for Phase
 # II of OC4, NREL/TP-5000-60601: geometry from Tables 3-1 and 3-2, platform mass, CM and inertias from Table 3-3 (the
 # platform alone, without tower and turbine: the comparison model), check values from Eqs. 4-2 and 4-3, linearized mooring
-# from Eq. 5-15. Only the columns are panelled: the pontoons and cross braces (D = 1.6 m) are left out, as in the mesh of the
-# Nemoh 3.0.3 OC4 test case (no node there is farther than 12.5 m from a column axis). The volume and the restoring of the
-# report include the braces, so the mesh values differ from them by the braces (oc4_check prints both).
+# from Eq. 5-15. Only the columns are panelled: the pontoons and cross braces (D = 1.6 m) are left out. The volume and the
+# restoring of the report include the braces, so the mesh values differ from them by the braces (oc4_check prints both).
 OC4_RHO = 1025.0          # water density of the report; HAMS has RHO = 1000 built in (oc4_matrices)
 OC4_DEPTH = 200.0
 OC4_DRAFT = 20.0
@@ -650,8 +587,8 @@ OC4_REPORT = dict(rho_g_v0=1.3989e8, c33=3.836e6, c44=-3.776e8)   # Eqs. 4-2, 4-
 # Eq. 5-15, about the origin on the SWL, 0-based (surge, sway, heave, roll, pitch, yaw). The extracted text has the
 # magnitudes of the couplings by their units: 1.08e5 N/rad in rows 1 and 2 (C15, C24), 1.07e5 N m/m in rows 4 and 5 (C42,
 # C51). The signs are those of the mooring matrix in NREL's WAMIT .frc of the OpenFAST OC4 run, as printed in Al-Ghuwaidi
-# and Pribadi (2025), Benchmark study of NEMOH vs WAMIT for the OC4-DeepCwind semi-submersible FOWT, Zenodo
-# 10.5281/zenodo.16940342, section 3.5.1 (OC4W_MOORING): C15 = -1.080e5, C24 = +1.080e5, C42 = +1.070e5, C51 = -1.070e5.
+# and Pribadi (2025), Zenodo 10.5281/zenodo.16940342, section 3.5.1 (OC4W_MOORING): C15 = -1.080e5, C24 = +1.080e5,
+# C42 = +1.070e5, C51 = -1.070e5.
 # oc4_mooring_signs gives the same signs from the catenaries.
 OC4_MOORING = [[7.08e4, 0.0, 0.0, 0.0, -1.08e5, 0.0],
                [0.0, 7.08e4, 0.0, 1.08e5, 0.0, 0.0],
@@ -892,13 +829,12 @@ def oc4_matrices(props, rho=RHO, g=G):
 
 
 # OC4 matched to the public WAMIT run of OpenFAST (r-test glue-codes/openfast/5MW_Baseline/HydroData/marin_semi.*, the .12d
-# of 10-Jan-2014): the inputs of NREL's WAMIT .frc, as printed in Al-Ghuwaidi and Pribadi (2025), Benchmark study of NEMOH vs
-# WAMIT for the OC4-DeepCwind semi-submersible FOWT, Zenodo 10.5281/zenodo.16940342 (CC BY 4.0), section 3.5.1, SI, about
-# the origin on the SWL, at OC4_RHO. The inertia matrix is the full system (platform, tower, turbine). The extracted text
-# runs the six entries of a row together ("1.407x1070 0 0 -1.392x1080" is 1.407e7, 0, 0, 0, -1.392e8, 0); each row read so
-# has six entries and the matrix comes out symmetric, which checks the reading. It is the rigid-body form about the origin
-# with zG = I15 / M = -9.893 m and xG = I26 / M = -0.0103 m: I15 = M zG, I24 = -M zG, I26 = M xG, I35 = -M xG. I45 and I56
-# are as printed (-1.094e-1 and -1.953 kg m^2, negligible).
+# of 10-Jan-2014): the inputs of NREL's WAMIT .frc, as printed in Al-Ghuwaidi and Pribadi (2025), Zenodo 10.5281/zenodo.16940342
+# (CC BY 4.0), section 3.5.1, SI, about the origin on the SWL, at OC4_RHO. The inertia matrix is the full system (platform,
+# tower, turbine). The extracted text runs the six entries of a row together ("1.407x1070 0 0 -1.392x1080" is 1.407e7, 0, 0, 0,
+# -1.392e8, 0); each row read so has six entries and the matrix comes out symmetric, which checks the reading. It is the
+# rigid-body form about the origin with zG = I15 / M = -9.893 m and xG = I26 / M = -0.0103 m: I15 = M zG, I24 = -M zG, I26 = M
+# xG, I35 = -M xG. I45 and I56 are as printed (-1.094e-1 and -1.953 kg m^2, negligible).
 OC4W_INERTIA = [[1.407e7, 0.0, 0.0, 0.0, -1.392e8, 0.0],
                 [0.0, 1.407e7, 0.0, 1.392e8, 0.0, -1.448e5],
                 [0.0, 0.0, 1.407e7, 0.0, 1.448e5, 0.0],
@@ -1173,11 +1109,10 @@ def oc4_inner_free_surface(multiple=1, around="waterlines", panel_size=OC4_FS_PA
     HAMS normals -z (oc4_free_surface). around "waterlines": the circle is about the centre of the waterline bounding box,
     which is where HAMS needs the outer circle of FSInnerMesh.pnl (the inner free surface of qtf_terms = full, centre and R
     from ControlSurfaceMesh.f90, "FSInnerMesh.pnl": R is the largest node distance from that centre; the generated mesh needs a
-    star-shaped waterline, which OC4 has not). around "origin": the circle is about the origin, as the F of HAMS, for the Nemoh
-    free-surface mesh: Nemoh's manual does not say about which point it takes R_e. Both meshes have the same panel size and the
-    same rings around the waterlines; they differ in the outer circle and so in the panels near it. Checks: R exceeds the
-    distance from the centre to every hull node (the circle must not cut the submerged hull, or HAMS stops). Returns the mesh,
-    the centre and R."""
+    star-shaped waterline, which OC4 has not). around "origin": the circle is about the origin, as the F of HAMS. Both meshes
+    have the same panel size and the same rings around the waterlines; they differ in the outer circle and so in the panels
+    near it. Checks: R exceeds the distance from the centre to every hull node (the circle must not cut the submerged hull, or
+    HAMS stops). Returns the mesh, the centre and R."""
     hull, polygons, _ = oc4_hull(multiple)
     _, c_radius, c_count = oc4_control_surface(**OC4_CS)
     xs = [p[0] for poly in polygons for p in poly]
@@ -1406,7 +1341,6 @@ def main():
         p.add_argument("--y0", type=float, default=0.0)
         p.add_argument("--half-y", action="store_true", help="keep y > 0 and set the y symmetry flag")
         p.add_argument("--out", required=True, help="path of the HullMesh file")
-        p.add_argument("--format", choices=("hams", "nemoh"), default="hams", help="format of the mesh file")
         p.add_argument("--hydro-out", help="path of the hydrostatic file (default: Hydrostatic.in next to --out)")
 
     o = sub_parsers.add_parser("oc4")
@@ -1427,8 +1361,7 @@ def main():
     else:
         mesh, polygon = box(args.lx, args.ly, args.draft, args.nx, args.ny, args.nz)
     hydro_path = args.hydro_out or os.path.join(os.path.dirname(args.out), "Hydrostatic.in")
-    mesh, hydro = write_body(mesh, polygon, args.draft, args.x0, args.y0, args.half_y, args.out, hydro_path,
-                             mesh_format=args.format)
+    mesh, hydro = write_body(mesh, polygon, args.draft, args.x0, args.y0, args.half_y, args.out, hydro_path)
 
     print("%d panels, %d nodes, normals checked" % (len(mesh.panels), len(mesh.nodes)))
     if args.shape == "cylinder" and args.waterplane_out:

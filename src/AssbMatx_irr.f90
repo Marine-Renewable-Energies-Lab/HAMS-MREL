@@ -543,7 +543,7 @@ CONTAINS
 !     J. Mar. Sci. Eng. 7(3) 81, Eq. (27), is the same only for a real A, at the zero- and infinite-frequency limits.
 !     Used by ASSB_LEFT_IRR and ASSB_LEFT_IRR_MULTI. Formed by MKL's ZHERK (the upper triangle) and mirrored, so that C is
 !     Hermitian to the bit with a real diagonal. In place of a plain triple loop, which took 72 % of a one-thread first-order
-!     run with a lid (p0, profile P1 of validation-runs/nemoh-paper-cases/desk/runtime). ZHERK sums in its own order, so C
+!     run with a lid (measured profile). ZHERK sums in its own order, so C
 !     differs from the loop by round-off.
 !-------------------------------------------------------------------------------
       SUBROUTINE NORMAL_MATRIX(A,M,N,C)

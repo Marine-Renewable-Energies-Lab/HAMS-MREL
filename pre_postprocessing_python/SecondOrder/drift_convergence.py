@@ -4,16 +4,16 @@ Convergence study of the mean wave drift: generate the cases, write Slurm script
 Usage:
     python drift_convergence.py list [--tier full|small] [--markdown] [--control [full|cheap]] [--only PREFIX]
     python drift_convergence.py generate <root> [--case NAME | --group GROUP] [--control [full|cheap]]
-    python drift_convergence.py run <root> --case NAME --hams <path> [--hams-grn8 <path>] [--nemoh-build <path>] [--threads N]
+    python drift_convergence.py run <root> --case NAME --hams <path> [--hams-grn8 <path>] [--threads N]
                                 [--control [full|cheap]] [--qtf-potential] [--dry-run]
     python drift_convergence.py calibrate <root> --hams <path> [--threads N]
     python drift_convergence.py slurm <root on the cluster> --repo <path on the cluster> [--out <local folder>]
                                 [--tier full|small] [--account NAME] [--control [full|cheap]] [--only PREFIX]
     python drift_convergence.py collect <root> [--out table.csv] [--control [full|cheap]] [--reference <root>]
 
-Each case is one run of HAMS-MREL or Nemoh, under <root>/<name>. Its input is written when it is first run. A run writes
-result.json with its wall time and peak memory. `run --dry-run` runs nothing: it writes the case into a temporary folder and
-prints SecondOrder.in and ControlFile.in (HAMS) or Nemoh.cal and the head of the free-surface mesh (Nemoh) it would write.
+Each case is one run of HAMS-MREL, under <root>/<name>. Its input is written when it is first run. A run writes result.json
+with its wall time and peak memory. `run --dry-run` runs nothing: it writes the case into a temporary folder and prints the
+SecondOrder.in and ControlFile.in it would write.
 
 The table gives F_x, F_y and M_z of the near-field method against the far-field method of the same run. On the bottom-mounted
 cylinder it also gives F_x of both methods against the MacCamy-Fuchs value, where the exact F_y and M_z are zero.
@@ -32,9 +32,6 @@ reference. That m4 case is read from <root>, or from --reference (the results of
 `collect --control` also prints the errors per case over the tolerance of the gates, |control - reference| over
 max(1% |reference|, 0.001 rho g A^2 a^k), a = 10 m, k = 1 for forces and 2 for moments, and the Phase B gate: F_z, M_x, M_y
 within that tolerance of near-field on the rounded cylinder at m3.
-
-Nemoh runs as a separate program. Only its documented input and output files are used. Its source and binaries stay out of this
-repository. --nemoh-build is the folder holding its built programs.
 
 The estimates use the constants below, from `calibrate` on a laptop, and are checked against the wall time of a real run by
 `collect`. The collector needs scipy for the MacCamy-Fuchs value: on Snellius, load a SciPy-bundle module or collect elsewhere.
@@ -62,43 +59,13 @@ WIDE_FREQUENCIES = (0.40, 0.60, 0.70, 0.80, 0.95, 1.00, 1.10, 1.20, 1.40, 1.60, 
 # The first two irregular frequencies of the cylinder of radius 10 and draft 10, from J0(ka) = 0 and J1(ka) = 0
 IRREGULAR_FREQUENCIES = (1.10, 1.50, 1.548, 1.60, 1.939)
 BOX_FINE_FREQUENCIES = (0.80, 1.00, 1.40)
-# Nemoh needs a uniform grid. All of these lie below the first irregular frequency, and contain WIDE_FREQUENCIES up to 1.40
-NEMOH_FREQUENCY_RANGE = (0.40, 1.40, 21)
-# The QTF study (--qtf) runs HAMS and Nemoh on a finer grid, so that the QTF curves along omega_j = omega_i + dw are smooth
+# The coarse uniform grid (low, high, count). All of these lie below the first irregular frequency, and contain
+# WIDE_FREQUENCIES up to 1.40
+COARSE_FREQUENCY_RANGE = (0.40, 1.40, 21)
+# The QTF study (--qtf) runs HAMS on a finer grid, so that the QTF curves along omega_j = omega_i + dw are smooth
 QTF_FREQUENCY_RANGE = (0.40, 1.40, 101)
-# The QTF potential study (--qtf-potential): HAMS on QTF_FREQUENCY_RANGE with qtf_terms = body and qtf_max_dw, and Nemoh from
-# 0.01 rad/s, since Nemoh takes the first-order solutions at the difference frequencies from its own frequency list
+# The QTF potential study (--qtf-potential): HAMS on QTF_FREQUENCY_RANGE with qtf_terms = body and qtf_max_dw
 QTF_POTENTIAL_MAX_DW = 0.3
-QTF_POTENTIAL_NEMOH_RANGE = (0.01, 1.40, 140)
-# Nemoh.cal, QTF section: the contributing terms (1 DUOK, 2 DUOK + HASBO, 3 full) and the flags of the terms the
-# post-processor adds to the total, (DUOK, HASBO, HASFS + ASYMP). Keys, order and meaning: Nemoh user manual (Nemoh v3.0
-# documentation, doc/source/input-output.rst, the table of Nemoh.cal, section "QTF", and the list below it: "Contributing
-# terms: 1 DUOK, 2 DUOK+HASBO, 3 Full QTF (DUOK+HASBO+HASFS+ASYMP)"; the last three lines "For QTFposProc: include DUOK, HASBO
-# in total QTF" and "(only for full QTF): include HASFS+ASYMP in total QTF"). Contributing terms 3 writes the free-surface mesh
-# file name and Re, N_Re, N_Bessel on the two lines after it (same table; "(only for full QTF)")
-NEMOH_QTF_TERMS = {1: (1, 0, 0), 2: (1, 1, 0), 3: (1, 1, 1)}
-# The sum frequency (Phase 6b). Nemoh takes the first-order solutions at the sum frequencies from its first-order run, which the
-# manual asks to cover [dw, w_max] with w_max the largest sum frequency, w_max_QTF <= w_max / 2 (input-output.rst, the "important"
-# note under the Nemoh.cal table; values not computed there are interpolated). So the first-order range is 0.05 to 2.80 rad/s
-# in steps of 0.05 (twice the top of the QTF grid), and the QTF range the 21 frequencies of the HAMS sum cases
-NEMOH_SUM_RANGE = (0.05, 2.80, 56)
-NEMOH_SUM_QTF_RANGE = (0.40, 1.40, 21)
-# The free-surface mesh of the sharp cylinder (a quadrilateral mesh between the waterline R_B and the exterior radius R_e,
-# input-output.rst "Free surface mesh file"): R_e as the default inner radius of HAMS at m1 (15 m, QTF_FS notes of 6a), the
-# panel size of its outer ring per multiple: lambda/10 at the top sum frequency (2.80 rad/s, depth 100 m: lambda 7.86 m), and
-# the 0.55 m of the HAMS fsP055 check at m2. N_Bessel: "use 30 as a default value" (input-output.rst, the list below the
-# Nemoh.cal table, "The computation of the HASFS+ASYMP terms requires a free-surface mesh")
-NEMOH_FS_RADIUS = 15.0
-NEMOH_FS_PANEL = {1: 0.786, 2: 0.55}
-NEMOH_BESSEL = 30
-# Slurm limits of the Nemoh runs with the free-surface integral, hours: the stage table of the Phase 6b plan (the time model
-# has no free-surface passes): 8 h for nemoh_sharp_free_fs_m1, 24 h each for nemoh_sharp_free_fs_m2 and nemoh_oc4_free_fs_m1
-NEMOH_FS_LIMIT_H = {1: 8.0, 2: 24.0}
-NEMOH_STAGES = (("preProcessor", "preProc"), ("Solver", "solver"), ("postProcessor", "postProc"),
-                (os.path.join("QTF", "PreProcessor"), "QTFpreProc"), (os.path.join("QTF", "Solver"), "QTFsolver"),
-                (os.path.join("QTF", "PostProcessor"), "QTFpostProc"))
-# Holds a Nemoh body still, against the wave forces of these cases: under 1e6 N
-NEMOH_FIXED_STIFFNESS = 1.0e13
 
 # Laptop, 8 threads, ifort 2022, seconds per frequency for two headings: A + B N^2 + C N^3. From `calibrate` at 1008 and 1792
 # panels, with the logged 153 s per frequency at 4032 panels. The N^3 part is what the small sizes cannot fix on their own.
@@ -112,16 +79,6 @@ SOURCE_N3 = 0.9e-9
 GMRES_FACTOR = 1.0
 # Laptop time over Snellius time at 32 threads. See the job table for the evidence
 SNELLIUS_SPEEDUP = 4.0
-# Nemoh, one thread on the laptop, seconds per frequency, from runs of two frequencies at 448, 1008 and 1792 panels. They do
-# not fix the N^3 part, which is the factorization of N panels at a rate similar to the HAMS one on one thread.
-NEMOH_N2 = 6.0e-6
-NEMOH_N3 = 0.5e-9
-NEMOH_QTF_N2 = 6.2e-6
-NEMOH_BYTES = 102.0   # per N^2, measured at 1792 panels
-# Snellius time of a Nemoh run over nemoh_seconds: nemoh_sharp_*_m2 (1792 panels, 140 frequencies, DUOK + HASBO) took
-# 2 h 34 min on one thread of fat_genoa against 1.635 h from nemoh_seconds. One point only: an N^3 share above the modelled
-# one would make larger runs slower, which the time limit of twice the estimate covers
-NEMOH_SNELLIUS_FACTOR = 2.567 / 1.635
 
 # Bytes per N^2 per symmetry image, from the ALLOCATE statements of HAMS_Prog.f90 and SurfaceVelocity.f90
 BYTES_AMAT = 16.0
@@ -136,10 +93,6 @@ CPUS = 32
 MEMORY_GB = 64
 CHARGED_CPUS = 48
 SBU_PER_JOB_HOUR = 72.0
-# Nemoh runs on one thread per case, side by side in one allocation, which asks for the 24 CPUs that fat_genoa bills at least,
-# and little memory (a few GB per run)
-NEMOH_CPUS = 24
-NEMOH_MEMORY_GB = 24
 # ifx 2024.2 with -heap-arrays 0 stops with SIGSEGV when it frees the temporary of an array constructor of a type with allocatable
 # parts, as in far_field_pair. A small program with no HAMS code does the same. So the jobs leave that flag out, and give the
 # threads a large stack instead. A stack overflow stops the run, so it cannot change a number silently.
@@ -151,9 +104,8 @@ class Case:
 
     def __init__(self, name, group, question, hull, multiple, motion="fixed", velocity="differencing", waterline="extrapolate",
                  frequencies=WIDE_FREQUENCIES, headings=(0.0, 30.0), grn=4, isolv=1, irsp=0, mean_drift=1, tier="both",
-                 solver="hams", where="snellius", control=None, qtf=0, nemoh_range=None, qtf_terms=None, qtf_max_dw=None,
-                 nemoh_contrib=1, edge_power=None, qtf_edge_weights=None, extra_options=None, damping=None, nemoh_qtf_range=None,
-                 limit_h=None, stiffness=None):
+                 where="snellius", control=None, qtf=0, qtf_terms=None, qtf_max_dw=None, edge_power=None,
+                 qtf_edge_weights=None, extra_options=None, damping=None, stiffness=None):
         self.name = name
         self.group = group
         self.question = question
@@ -169,16 +121,11 @@ class Case:
         self.irsp = irsp
         self.mean_drift = mean_drift
         self.tier = tier
-        self.solver = solver
         self.where = where
         self.control = control   # None, "green" or "source": the cs_velocity of drift_methods = control
         self.qtf = qtf           # qtf of SecondOrder.in: 0 off, 3 both quadratic QTFs
-        self.nemoh_range = nemoh_range or NEMOH_FREQUENCY_RANGE   # (low, high, count) of a Nemoh run
         self.qtf_terms = qtf_terms     # qtf_terms of SecondOrder.in: None (not written, quadratic), "body" or "full"
         self.qtf_max_dw = qtf_max_dw   # qtf_max_dw of SecondOrder.in, or None (not written)
-        self.nemoh_contrib = nemoh_contrib   # Nemoh's QTF terms: 1 DUOK, 2 DUOK + HASBO, 3 full (NEMOH_QTF_TERMS)
-        self.nemoh_qtf_range = nemoh_qtf_range   # (low, high, count) of Nemoh's QTF frequencies, None: nemoh_range
-        self.limit_h = limit_h   # the Slurm time limit in hours where the estimate does not apply, None: limit_hours' rule
         self.edge_power = edge_power   # sharp hull only: power-law rows toward the bilge (make_mesh.cylinder), None for cosine
         self.qtf_edge_weights = qtf_edge_weights   # qtf_edge_weights of SecondOrder.in: None (not written), "on" or "off"
         self.extra_options = extra_options or {}   # further SecondOrder.in keys, written as given
@@ -207,10 +154,7 @@ HULLS = {
     # C and F (CSMesh_1.pnl, FSMesh_1.pnl, cs_shape = file) are the same at every multiple: C 1400 panels, F per multiple.
     # cf_points counts the panels of C and F only: B2 evaluates no field at the segments of Gamma_c (b2_control_setup in
     # SecondOrderDriver.f90), so the 1416 points of B2_PASS_SECONDS are likewise C and F points only.
-    # Its Nemoh runs have allocations per multiple (nemoh_batches).
-    # A fixed Nemoh body needs a stiffer hold than NEMOH_FIXED_STIFFNESS: wave moments of order 1e9 N m per metre of amplitude
-    "oc4": dict(depth=make_mesh.OC4_DEPTH, panels={1: 1224, 2: 4608}, cf_points={1: 1400 + 750, 2: 1400 + 1384},
-                fixed_stiffness=1.0e15, nemoh_batches=True),
+    "oc4": dict(depth=make_mesh.OC4_DEPTH, panels={1: 1224, 2: 4608}, cf_points={1: 1400 + 750, 2: 1400 + 1384}),
     # The same meshes with the matrices of the OpenFAST WAMIT run (make_mesh.OC4W_*, write_oc4 model "wamit"): HAMS only
     "oc4w": dict(depth=make_mesh.OC4_DEPTH, panels={1: 1224, 2: 4608}, cf_points={1: 1400 + 750, 2: 1400 + 1384}),
 }
@@ -333,25 +277,11 @@ def study_cases():
     for hull in ("round", "sharp"):
         cases.append(Case("e_field_%s_free_m2" % hull, "E", "5", hull, 2, "free", waterline="field"))
 
-    # N: code comparison with Nemoh. The HAMS runs of group A serve on the frequencies shared with the Nemoh grid. These add
-    # what group A does not have: differencing on the fixed rounded hull at multiple 3, and the heading pairs.
+    # N: what group A does not have: differencing on the fixed rounded hull at multiple 3, and the heading pairs.
     cases.append(Case("n_round_fixed_diff_m3", "N", "8", "round", 3, "fixed", frequencies=FIXTURE_FREQUENCIES))
     for m in (1, 2):
         cases.append(Case("n_pair_round_free_%s" % tag(m), "N", "8", "round", m, "free", mean_drift=2,
                           frequencies=(0.70, 0.95, 1.10), tier="full"))
-
-    # Nemoh itself. Multiple 1 is short enough for the laptop. Finer runs need a Nemoh build on Snellius
-    nemoh = dict(group="N", question="8", solver="nemoh", headings=(0.0,))
-    for hull, multiples in (("round", (1, 2, 3)), ("sharp", (1, 2))):
-        for motion in ("fixed", "free"):
-            for m in multiples:
-                tier = "both" if m == 1 or (hull == "round" and m == 2) else "full"
-                cases.append(Case("nemoh_%s_%s_%s" % (hull, motion, tag(m)), hull=hull, multiple=m, motion=motion, tier=tier,
-                                  where="laptop" if m == 1 else "snellius", **nemoh))
-    for m in (1, 2):
-        pair = dict(nemoh, headings=(0.0, 30.0))
-        cases.append(Case("nemoh_pair_round_free_%s" % tag(m), hull="round", multiple=m, motion="free", mean_drift=2, tier="full",
-                          where="laptop" if m == 1 else "snellius", **pair))
 
     names = [case.name for case in cases]
     if len(names) != len(set(names)):
@@ -369,7 +299,7 @@ def control_cases(subset="full"):
     source cases take the source route. subset "cheap" gives the m4 cases of the green route the three frequencies of the fixtures."""
     chosen = []
     for case in study_cases():
-        if not in_tier(case, "full") or case.solver != "hams":
+        if not in_tier(case, "full"):
             continue
         if case.group in ("A", "B") or (case.group == "C" and case.hull in ("box", "round_box")) or case.name in CONTROL_EXTRA:
             chosen.append(case)
@@ -385,12 +315,11 @@ def control_cases(subset="full"):
 
 
 def qtf_cases():
-    """The cases of the QTF study (--qtf): quadratic QTFs (qtf = 3) on the grid of the Nemoh runs, heading 0, on the
-    meshes of the first study, so the diagonal is the mean drift of the a_* cases and Nemoh's nemoh_* runs have the same
-    panels. Velocity by source solve (the method that agreed with Nemoh and the exact reference for F_z), and the
-    differencing velocity once, at m2 of the free sharp hull. `collect --qtf` collects their mean drift only;
-    qtf_compare.py reads the QTF files in place, under q_*/output/Wamit_format."""
-    grid = tuple(round(w, 4) for w in nemoh_frequencies(QTF_FREQUENCY_RANGE))
+    """The cases of the QTF study (--qtf): quadratic QTFs (qtf = 3) on QTF_FREQUENCY_RANGE, heading 0, on the meshes of the
+    first study, so the diagonal is the mean drift of the a_* cases. Velocity by source solve (the method that agreed with the
+    exact reference for F_z), and the differencing velocity once, at m2 of the free sharp hull. `collect --qtf` collects their
+    mean drift only; qtf_compare.py reads the QTF files in place, under q_*/output/Wamit_format."""
+    grid = tuple(round(w, 4) for w in uniform_frequencies(QTF_FREQUENCY_RANGE))
     chosen = []
     for motion in ("fixed", "free"):
         for m in (1, 2, 3, 4):
@@ -401,11 +330,6 @@ def qtf_cases():
                            headings=(0.0,), qtf=3))
     chosen.append(Case("q_sharp_free_diff_m2", "Q", "4", "sharp", 2, "free", "differencing", frequencies=grid,
                        headings=(0.0,), qtf=3))
-    # Nemoh's DUOK part on the same grid and meshes
-    for motion in ("fixed", "free"):
-        for m in (1, 2):
-            chosen.append(Case("nemoh_sharp_%s_%s" % (motion, tag(m)), "Q", "4", "sharp", m, motion, headings=(0.0,),
-                               solver="nemoh", nemoh_range=QTF_FREQUENCY_RANGE))
     return chosen
 
 
@@ -455,8 +379,6 @@ SHARP_MOTION_B66 = 9.86960e5
 # to 1.90, below the first irregular frequency of OC4, about 1.98 rad/s (upper columns, J0 zero under a deep lid [derived]):
 # velocity_method = source rejects IRSP = 1, so the grid stops there. 34 frequencies, 33 distinct differences
 OC4W_FREQUENCIES = tuple(round(0.25 + 0.05 * i, 4) for i in range(34))
-# Nemoh's range (low, high, count) for the same model: first-order coverage down to the smallest difference, 0.05 rad/s
-OC4W_NEMOH_RANGE = (0.05, 1.90, 38)
 
 # Powers of the edge-graded meshes of the QTF potential study (make_mesh.cylinder edge_power)
 EDGE_POWERS = (2.5, 3)
@@ -483,24 +405,18 @@ DIRECT_IRSP_FREQUENCIES = (0.20,) + tuple(round(1.70 + 0.005 * i, 4) for i in ra
 def qtf_potential_cases():
     """The cases of the QTF potential study (--qtf-potential): the sharp hull of qtf_cases, fixed and free, source velocity,
     m1 to m4, with qtf_terms = body (QTF_Indirect.11d and QTF_PotentialTerms.txt) on QTF_FREQUENCY_RANGE, qtf_max_dw =
-    QTF_POTENTIAL_MAX_DW, heading 0, difference QTF only (qtf = 1); and Nemoh with DUOK + HASBO (body forcing, no free
-    surface integral) at m1 and m2, from 0.01 rad/s (QTF_POTENTIAL_NEMOH_RANGE). The exact reference is
-    truncated_cylinder_reference.py qtf-potential; qtf_compare.py --potential compares them. The OC4 semisubmersible
-    (q_oc4_*, nemoh_oc4_*) has no exact reference: qtf_compare.py --against-nemoh compares HAMS with Nemoh on it. q_oc4w_*
+    QTF_POTENTIAL_MAX_DW, heading 0, difference QTF only (qtf = 1). The exact reference is truncated_cylinder_reference.py
+    qtf-potential; qtf_compare.py --potential compares them. The OC4 semisubmersible (q_oc4_*) has no exact reference. q_oc4w_*
     is OC4 with the matrices of the OpenFAST WAMIT run: qtf_compare.py --against-wamit compares it with that run's .12d.
     q_*_direct_* (group D) add QTF_Direct.12d (qtf_direct = 1, DIRECT_OPTIONS): qtf_compare.py --direct compares it with
     QTF_Indirect.11d of the same run and with the exact reference."""
-    grid = tuple(round(w, 4) for w in nemoh_frequencies(QTF_FREQUENCY_RANGE))
+    grid = tuple(round(w, 4) for w in uniform_frequencies(QTF_FREQUENCY_RANGE))
     chosen = []
     for motion in ("fixed", "free"):
         for m in (1, 2, 3, 4):
             chosen.append(Case("q_sharp_%s_src_%s" % (motion, tag(m)), "P", "5", "sharp", m, motion, "source",
                                frequencies=grid, headings=(0.0,), qtf=1, qtf_terms="body",
                                qtf_max_dw=QTF_POTENTIAL_MAX_DW))
-    for motion in ("fixed", "free"):
-        for m in (1, 2):
-            chosen.append(Case("nemoh_sharp_%s_%s" % (motion, tag(m)), "P", "5", "sharp", m, motion, headings=(0.0,),
-                               solver="nemoh", nemoh_range=QTF_POTENTIAL_NEMOH_RANGE, nemoh_contrib=2))
     # Edge grading: the free hull with power-law rows toward the sharp bilge (EDGE_POWERS), the same panel count, with the
     # sharp-edge weights off and on (q_sharp_free_g<q>[w]_m<k>, 2.5 as g2p5). The cosine rows of the
     # other cases are close to q = 2, so the powers start above it
@@ -522,7 +438,7 @@ def qtf_potential_cases():
         chosen.append(Case("q_sharp_free_damp_%s" % tag(m), "P", "5", "sharp", m, "free", "source", frequencies=grid,
                            headings=(0.0,), qtf=1, qtf_terms="body", qtf_max_dw=QTF_POTENTIAL_MAX_DW,
                            extra_options=CS_FIXED_M1 if m > 1 else None, damping=SHARP_DAMPING))
-    # OC4 semisubmersible (make_mesh.write_oc4), HAMS against Nemoh on the same mesh, mass, CM and mooring. Four separate
+    # OC4 semisubmersible (make_mesh.write_oc4) with the mass, CM and mooring of the report. Four separate
     # waterlines are not star-shaped, so C and F come from files (CSMesh_1.pnl, FSMesh_1.pnl: cs_shape = file), the same C at
     # both meshes. Surge (about 0.06 rad/s) and pitch (about 0.3) lie well below the grid; heave at about 0.37 to 0.43 rad/s
     # [derived from the restoring and a heave-plate added mass of 0.7e7 to 1.4e7 kg] may reach its lowest frequencies
@@ -531,10 +447,6 @@ def qtf_potential_cases():
             chosen.append(Case("q_oc4_%s_%s" % (motion, tag(m)), "P", "5", "oc4", m, motion, "source", frequencies=grid,
                                headings=(0.0,), qtf=1, qtf_terms="body", qtf_max_dw=QTF_POTENTIAL_MAX_DW,
                                extra_options=dict(cs_shape="file")))
-    for motion in ("fixed", "free"):
-        for m in (1, 2):
-            chosen.append(Case("nemoh_oc4_%s_%s" % (motion, tag(m)), "P", "5", "oc4", m, motion, headings=(0.0,),
-                               solver="nemoh", nemoh_range=QTF_POTENTIAL_NEMOH_RANGE, nemoh_contrib=2))
     # OC4 matched to the WAMIT run of OpenFAST (marin_semi.12d): the same meshes, C and F, with the full-system mass, the
     # mooring and the hydrostatic restoring of that run (make_mesh.oc4w_matrices), free body only, on the .12d grid up to
     # 1.90 rad/s (OC4W_FREQUENCIES), every pair (qtf_max_dw = 0). qtf_compare.py --against-wamit compares QTF_Indirect.11d
@@ -542,11 +454,6 @@ def qtf_potential_cases():
     for m in (1, 2):
         chosen.append(Case("q_oc4w_free_%s" % tag(m), "P", "5", "oc4w", m, "free", "source", frequencies=OC4W_FREQUENCIES,
                            headings=(0.0,), qtf=1, qtf_terms="body", extra_options=dict(cs_shape="file", qtf_max_dw=0)))
-    # Nemoh (DUOK + HASBO) on the same WAMIT-matched model, so that HAMS, Nemoh and WAMIT meet on one model. Its grid,
-    # 0.05 to 1.90 rad/s in steps of 0.05, holds every frequency of OC4W_FREQUENCIES and every difference of them
-    for m in (1, 2):
-        chosen.append(Case("nemoh_oc4w_free_%s" % tag(m), "P", "5", "oc4w", m, "free", headings=(0.0,), solver="nemoh",
-                           nemoh_range=OC4W_NEMOH_RANGE, nemoh_contrib=2))
     # The direct method (DIRECT_OPTIONS): the free sharp hull of q_sharp_free_src_m* at m1 to m3 (qtf_compare.py --direct
     # with the exact reference), the rounded hull of qtf_direct_round at m1 to m3, and IRSP = 1 across an irregular
     # frequency of Omega and its control without the lid (DIRECT_IRSP_FREQUENCIES, every pair, qtf_compare.py
@@ -696,11 +603,8 @@ def qtf_indirectsum_cases(grid):
     q_sharp_indsum_free_m{1,2}: the sharp hull on the 21-frequency grid QTF_SUM_FREQUENCIES, heading 0 (the fixed control
     surface CS_FIXED_M1 at m2). qtf_compare.py --indirect-sum compares them with the exact reference
     (qtf-potential --kernel sum --free-surface), and with .12s of q_sharp_directsum_free_m* where that run is copied beside.
-    nemoh_sharp_free_fs_m{1,2}: Nemoh with DUOK + HASBO + HASFS + ASYMP (nemoh_contrib = 3) on the same hulls, first-order
-    solutions to 2.80 rad/s (NEMOH_SUM_RANGE), the QTF on the 21 frequencies (NEMOH_SUM_QTF_RANGE), a free-surface mesh from
-    nemoh_fs_mesh, and no lid (the Nemoh documentation asks for none with the free-surface integral). nemoh_oc4_free_fs_m1: the
-    same on OC4, with q_oc4_indsum_free_m1 as its HAMS partner (source velocity and cs_shape = file as q_oc4_*; IRSP = 0:
-    the lid of write_hams_hull is that of the cylinder). qtf_compare.py --against-nemoh --kernel sum compares q_<hull>_indsum_free_m<k> with nemoh_<hull>_free_fs_m<k>."""
+    q_oc4_indsum_free_m1: the same on OC4 (source velocity and cs_shape = file as q_oc4_*; IRSP = 0: the lid of
+    write_hams_hull is that of the cylinder)."""
     chosen = []
     for m in (1, 2):
         chosen.append(Case("q_sharp_indsum_free_%s" % tag(m), "I", "6b", "sharp", m, "free", "differencing",
@@ -709,13 +613,6 @@ def qtf_indirectsum_cases(grid):
     chosen.append(Case("q_oc4_indsum_free_m1", "I", "6b", "oc4", 1, "free", "source", frequencies=QTF_SUM_FREQUENCIES,
                        headings=(0.0,), qtf=3, qtf_terms="full", qtf_max_dw=QTF_POTENTIAL_MAX_DW,
                        extra_options=dict(cs_shape="file")))
-    for m in (1, 2):
-        chosen.append(Case("nemoh_sharp_free_fs_%s" % tag(m), "I", "6b", "sharp", m, "free", headings=(0.0,), solver="nemoh",
-                           nemoh_range=NEMOH_SUM_RANGE, nemoh_qtf_range=NEMOH_SUM_QTF_RANGE, nemoh_contrib=3,
-                           limit_h=NEMOH_FS_LIMIT_H[m]))
-    chosen.append(Case("nemoh_oc4_free_fs_m1", "I", "6b", "oc4", 1, "free", headings=(0.0,), solver="nemoh",
-                       nemoh_range=NEMOH_SUM_RANGE, nemoh_qtf_range=NEMOH_SUM_QTF_RANGE, nemoh_contrib=3,
-                       limit_h=24.0))
     return chosen
 
 
@@ -786,8 +683,9 @@ def cases_of(control, qtf=False):
     return control_cases(control) if control else study_cases()
 
 
-def nemoh_frequencies(frequency_range=None):
-    low, high, count = frequency_range or NEMOH_FREQUENCY_RANGE
+def uniform_frequencies(frequency_range=None):
+    """The uniform grid of a range (low, high, count), COARSE_FREQUENCY_RANGE by default."""
+    low, high, count = frequency_range or COARSE_FREQUENCY_RANGE
     return [low + (high - low) * i / (count - 1) for i in range(count)]
 
 
@@ -831,14 +729,6 @@ def difference_frequencies(case):
     return sorted({round(b - a, 6) for a in case.frequencies for b in case.frequencies if 0.0 < b - a <= top * (1 + 1e-9)})
 
 
-def nemoh_seconds(case):
-    """Estimated single thread time of a Nemoh run: the first-order solver, and the QTF stages."""
-    n = panels_of(case)
-    count = case.nemoh_range[2]
-    problems = (len(case.headings) + 6) / 7.0
-    return count * problems * (NEMOH_N2 * n ** 2 + NEMOH_N3 * n ** 3 + NEMOH_QTF_N2 * n ** 2)
-
-
 # The field pass of qtf_b2 = control on Snellius at 32 threads: 25 s at 1792 hull panels and 1416 points on C and F
 # (q_sharp_free_fixc_m2), taken proportional to the product [inferred from the Green calls]. One pass per frequency and per
 # difference frequency. Counted for the hulls whose C and F are fixed by files (HULLS cf_points); for the others it is not
@@ -855,9 +745,7 @@ def b2_snellius_hours(case):
 
 
 def wall_hours(case):
-    """Estimated wall time on Snellius, or on the laptop for a case that runs there."""
-    if case.solver == "nemoh":
-        return nemoh_seconds(case) / 3600.0 * (NEMOH_SNELLIUS_FACTOR if case.where == "snellius" else 1.0)
+    """Estimated wall time on Snellius."""
     return laptop_seconds(case) / SNELLIUS_SPEEDUP / 3600.0 + control_snellius_hours(case) + b2_snellius_hours(case)
 
 
@@ -865,8 +753,6 @@ def memory_gb(case):
     """Estimated peak memory, from the arrays that grow with N^2."""
     n = panels_of(case)
     total = n + lid_panels_of(case)
-    if case.solver == "nemoh":
-        return (BYTES_BASE + NEMOH_BYTES * n ** 2) / 1e9
     size = BYTES_AMAT * total ** 2 + BYTES_GREEN[case.grn] * n ** 2 + BYTES_BASE
     if case.irsp:
         size += BYTES_AMAT * n ** 2 + BYTES_GREEN[case.grn] * n * lid_panels_of(case)
@@ -995,8 +881,7 @@ def write_hams_hull(case, path):
         if case.qtf_terms == "full":
             # The inner free surface of the free-surface integral. HAMS generates one only for a star-shaped waterline, which
             # the four OC4 waterlines are not, so FSInnerMesh.pnl is given (ControlSurfaceMesh.f90, "FSInnerMesh.pnl"): the
-            # free surface between the waterlines and a circle about the centre of their bounding box. The Nemoh case
-            # (nemoh_fs_mesh) has the same panel size and rings but its circle about the origin
+            # free surface between the waterlines and a circle about the centre of their bounding box
             inner, _, _ = make_mesh.oc4_inner_free_surface(m, "waterlines")
             make_mesh.write_mesh(os.path.join(path, "FSInnerMesh.pnl"), inner, title="Free Surface Mesh File")
         points = len(written["control"].panels) + len(written["free"].panels)
@@ -1042,125 +927,6 @@ def write_hams_case(case, root, threads):
     return path
 
 
-def read_matrices(path):
-    """The matrices of a Hydrostatic.in file, by the order they are written in."""
-    matrices = []
-    current = None
-    for line in open(path):
-        try:
-            row = [float(text) for text in line.split()]
-        except ValueError:
-            current = None
-            continue
-        if len(row) == 6:
-            if current is None:
-                current = []
-                matrices.append(current)
-            current.append(row)
-    return {"mass": matrices[0], "restoring": matrices[3], "external": matrices[4]}
-
-
-def nemoh_matrix(path, matrix):
-    with open(path, "w") as f:
-        for row in matrix:
-            f.write(" ".join("%.7E" % value for value in row) + "\n")
-
-
-def nemoh_fs_mesh(case, base):
-    """Write the free-surface mesh FSmesh.dat of a Nemoh case with nemoh_contrib = 3 under base, and return its two Nemoh.cal
-    lines: the file name, and R_e, N_Re and N_Bessel (the Nemoh user manual, input-output.rst, table of Nemoh.cal:
-    "Name of free surface meshfile", "R_e, N_Re and N_Bessel"; R_e the external radius of the mesh, N_Re the number of radial
-    discretization points between the waterline and R_e, N_Bessel the number of Bessel functions). N_Re is taken as the nodes on
-    a radial line from the waterline to R_e, the panel rows plus one: the page does not say whether the ends count [unverified].
-    sharp: an annulus from the hull radius to NEMOH_FS_RADIUS, NEMOH_FS_PANEL[m] at the outer ring, the columns a multiple of
-    the hull's, so that the nodes of its waterline are nodes of the ring, in quadrilateral rows uniform in radius. oc4:
-    triangles between the four waterlines and a circle of the radius of Gamma_c about the origin (make_mesh.
-    oc4_inner_free_surface, around "origin", panel size OC4_FS_PANEL), R_e that radius, N_Re counted from the farthest
-    waterline point to R_e [unverified: with four waterlines "between the waterline and R_e" is ambiguous]; the vertex order is
-    reversed to a right-hand normal -z, as the annulus has. HAMS integrates over its own mesh, FSInnerMesh.pnl of
-    write_hams_hull: the same panel size and rings around the waterlines, but the outer circle is about the centre of the
-    waterline bounding box (HAMS needs that), so the panels near the circle differ. The manual asks for line segments on the
-    waterline and on R_e (input-output.rst, "Free surface mesh file": "Waterline on R_B and R_e has to discretized by line
-    segments"): they are the boundary edges of the mesh."""
-    if case.hull == "sharp":
-        radius = fixtures.DRIFT_CYL_MESH["radius"]
-        ntheta = scaled(fixtures.DRIFT_CYL_MESH, ("ntheta",), case.multiple)["ntheta"]
-        size = NEMOH_FS_PANEL[case.multiple]
-        rows = int(math.ceil((NEMOH_FS_RADIUS - radius) / size))
-        columns = ntheta * int(math.ceil(2.0 * math.pi * NEMOH_FS_RADIUS / size / ntheta))
-        mesh, segments = make_mesh.free_surface_annulus(radius, NEMOH_FS_RADIUS, columns, rows)
-        outer, points = NEMOH_FS_RADIUS, rows + 1
-    elif case.hull == "oc4":
-        mesh, _, _ = make_mesh.oc4_inner_free_surface(case.multiple, "origin")
-        normals = [make_mesh.cross(make_mesh.sub(mesh.nodes[p[1] - 1], mesh.nodes[p[0] - 1]),
-                                   make_mesh.sub(mesh.nodes[p[2] - 1], mesh.nodes[p[0] - 1]))[2] for p in mesh.panels]
-        if not (all(n > 0.0 for n in normals) or all(n < 0.0 for n in normals)):
-            raise ValueError("the panels of the OC4 free-surface mesh do not all face one way")
-        if normals[0] > 0.0:
-            mesh.panels = [list(reversed(p)) for p in mesh.panels]
-        segments = make_mesh.boundary_edges(mesh)
-        edge_nodes = {n for segment in segments for n in segment}   # the waterlines and Gamma_c only, not the inner nodes of F
-        radii = [math.hypot(*mesh.nodes[n - 1][:2]) for n in edge_nodes]
-        outer = max(radii)
-        waterline = max(r for r in radii if r < outer - 1e-6)
-        points = int(math.ceil((outer - waterline) / make_mesh.OC4_FS_PANEL)) + 1
-    else:
-        raise ValueError("no Nemoh free-surface mesh for the hull " + case.hull)
-    make_mesh.write_nemoh_fs_mesh(os.path.join(base, "FSmesh.dat"), mesh, segments)
-    return ["FSmesh.dat", "%.4f %d %d" % (outer, points, NEMOH_BESSEL)]
-
-
-def write_nemoh_case(case, root):
-    """Write the input of a Nemoh run. The nodes and panels are those of the HAMS case. No lid and no external loads, and the
-    matrices are those given to HAMS, about the same point: the external restoring of Hydrostatic.in (the OC4 mooring) is
-    Km.dat of a free body. A fixed body has a large external stiffness instead (HULLS fixed_stiffness, else
-    NEMOH_FIXED_STIFFNESS)."""
-    base = os.path.join(root, case.name)
-    for folder in ("Mechanics", "Motion", os.path.join("results", "QTF"), os.path.join("results", "sources"), "QTFPreprocOut",
-                   "mesh", "hams_hull"):
-        os.makedirs(os.path.join(base, folder), exist_ok=True)
-    mesh = write_hams_hull(case, os.path.join(base, "hams_hull"))
-    make_mesh.write_nemoh_mesh(os.path.join(base, "hull.dat"), mesh)
-    matrices = read_matrices(os.path.join(base, "hams_hull", "Hydrostatic.in"))
-    zero = [[0.0] * 6 for _ in range(6)]
-    if case.motion == "fixed":
-        fixed = HULLS[case.hull].get("fixed_stiffness", NEMOH_FIXED_STIFFNESS)
-        stiffness = [[fixed if i == j else 0.0 for j in range(6)] for i in range(6)]
-    else:
-        stiffness = matrices["external"]
-    nemoh_matrix(os.path.join(base, "Mechanics", "Inertia.dat"), matrices["mass"])
-    nemoh_matrix(os.path.join(base, "Mechanics", "Kh.dat"), matrices["restoring"])
-    nemoh_matrix(os.path.join(base, "Mechanics", "Km.dat"), stiffness)
-    nemoh_matrix(os.path.join(base, "Mechanics", "Badd.dat"), zero)
-    # One range for the first-order and the QTF frequencies: the QTF part needs first-order solutions at every difference
-    # frequency, down to the grid step (the Nemoh user manual asks for first-order coverage of [dw, w_max]); with
-    # nemoh_qtf_range the QTF frequencies are given apart (the sum frequency, NEMOH_SUM_RANGE)
-    low, high, count = case.nemoh_range
-    qtf_low, qtf_high, qtf_count = case.nemoh_qtf_range or case.nemoh_range
-    if case.nemoh_contrib == 3:
-        fs_lines = nemoh_fs_mesh(case, base)
-    else:
-        fs_lines = ["NA", "0 0 0"]
-    modes = ("1 1. 0. 0. 0. 0. 0.", "1 0. 1. 0. 0. 0. 0.", "1 0. 0. 1. 0. 0. 0.",
-             "2 1. 0. 0. 0. 0. 0.", "2 0. 1. 0. 0. 0. 0.", "2 0. 0. 1. 0. 0. 0.")
-    lines = ["--- Environment ---", "%.1f" % make_mesh.RHO, "%.5f" % make_mesh.G, "%.1f" % HULLS[case.hull]["depth"], "0. 0.",
-             "--- Description of floating bodies ---", "1", "--- Body 1 ---", "hull.dat",
-             "%d %d" % (len(mesh.nodes), len(mesh.panels)), "6"]
-    lines += list(modes) + ["6"] + list(modes) + ["0", "--- Load cases ---", "1 %d %.4f %.4f" % (count, low, high),
-                                                  "%d %.4f %.4f" % (len(case.headings), case.headings[0], case.headings[-1]),
-                                                  "--- Post processing ---", "0 0.1 10.", "0", "0 0. 180.", "0 50 400. 400.",
-                                                  "1", "1", "--- QTF ---", "1",
-                                                  "%d %.4f %.4f" % (qtf_count, qtf_low, qtf_high),
-                                                  "%d" % (1 if case.mean_drift == 2 else 0), "%d" % case.nemoh_contrib]
-    lines += fs_lines + ["1", "1"]
-    lines += ["%d" % flag for flag in NEMOH_QTF_TERMS[case.nemoh_contrib]] + ["---"]
-    with open(os.path.join(base, "Nemoh.cal"), "w") as f:
-        f.write("\n".join(lines) + "\n")
-    with open(os.path.join(base, "input_solver.txt"), "w") as f:
-        f.write("2\n0.001\n1\n10 1e-5 1000\n")
-    return base
-
-
 def peak_memory_bytes(process):
     """Peak memory of a finished child process, or None where it cannot be read."""
     if sys.platform == "win32":
@@ -1204,35 +970,15 @@ def run_hams(case, root, hams, threads):
     return dict(code=code if finished else (code or 1), wall_s=wall, peak_bytes=peak)
 
 
-def run_nemoh(case, root, build, threads):
-    base = write_nemoh_case(case, root)
-    stages = {}
-    peak = 0.0
-    code = 0
-    for folder, program in NEMOH_STAGES:
-        command = [os.path.abspath(os.path.join(build, folder, program + (".exe" if sys.platform == "win32" else ""))), "."]
-        code, wall, memory = run_program(command, os.path.join(base, "log_%s.txt" % program), cwd=base)
-        stages[program] = wall
-        peak = max(peak, memory or 0.0)
-        if code:
-            break
-    return dict(code=code, wall_s=sum(stages.values()), peak_bytes=peak, stages=stages)
-
-
 def binary_for(case, args):
     return args.hams_grn8 if case.grn == 8 else args.hams
 
 
 def run_case(case, args):
-    if case.solver == "nemoh":
-        if not args.nemoh_build:
-            raise SystemExit("%s needs --nemoh-build" % case.name)
-        result = run_nemoh(case, args.root, args.nemoh_build, args.threads)
-    else:
-        binary = binary_for(case, args)
-        if not binary:
-            raise SystemExit("%s needs --hams-grn8, a build with GRN_KIND = 8" % case.name)
-        result = run_hams(case, args.root, os.path.abspath(binary), args.threads)
+    binary = binary_for(case, args)
+    if not binary:
+        raise SystemExit("%s needs --hams-grn8, a build with GRN_KIND = 8" % case.name)
+    result = run_hams(case, args.root, os.path.abspath(binary), args.threads)
     result.update(name=case.name, panels=panels_of(case), lid=lid_panels_of(case), threads=args.threads,
                   host=socket.gethostname(), estimate_hours=wall_hours(case), estimate_gb=memory_gb(case))
     with open(os.path.join(args.root, case.name, "result.json"), "w") as f:
@@ -1242,12 +988,11 @@ def run_case(case, args):
 
 
 def check():
-    """Two checks on the cases of Phase 6b, no run. oc4_inner_mesh: q_oc4_indsum_free_m1 (qtf_terms = full on OC4) writes
+    """Checks on the cases of Phase 6b, no run. oc4_inner_mesh: q_oc4_indsum_free_m1 (qtf_terms = full on OC4) writes
     FSInnerMesh.pnl, in z = 0, ending on a circle about the centre of the waterline bounding box (the centre and radius HAMS
     takes from the file: the largest node distance from that centre equals the radius of Gamma_c), and q_oc4_free_m1 (body)
-    writes none; the Nemoh OC4 mesh has the same panel size and a circle about the origin. nemoh_limits: the wall limits of
-    the Nemoh runs with the free-surface integral are 8, 24 and 24 h and arrays of their own, one allocation
-    each; a difference Nemoh case keeps the limit of the rule (2 x the estimate, at least 0.5 h) and its allocation."""
+    writes none. time_limit: the Slurm limits of 8 and 24 h read 8:00:00 and 24:00:00, and a case has the limit of the rule
+    (2 x the estimate, at least 0.5 h; for qtf_terms = full FULL_LIMIT_FACTOR x the estimate, at least FULL_LIMIT_FLOOR_H)."""
     import shutil
     import tempfile
     cases = {c.name: c for c in qtf_potential_cases()}
@@ -1266,51 +1011,30 @@ def check():
         centre = (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
         reach = max(math.hypot(x - centre[0], y - centre[1]) for x, y in zip(xs, ys))
         assert abs(reach - make_mesh.oc4_control_surface(**make_mesh.OC4_CS)[1]) < 1e-6 * reach, "radius of FSInnerMesh.pnl"
-        nemoh = write_nemoh_case(cases["nemoh_oc4_free_fs_m1"], root)
-        with open(os.path.join(nemoh, "FSmesh.dat")) as f:
-            header = f.readline().split()
-        assert int(header[2]) > 1000, "the Nemoh OC4 mesh has the panel size of the inner mesh: %s" % header
-        got = {n: limit_hours(cases[n]) for n in ("nemoh_sharp_free_fs_m1", "nemoh_sharp_free_fs_m2", "nemoh_oc4_free_fs_m1")}
-        assert got == {"nemoh_sharp_free_fs_m1": 8.0, "nemoh_sharp_free_fs_m2": 24.0, "nemoh_oc4_free_fs_m1": 24.0}, got
-        assert time_limit(8.0) == "8:00:00" and time_limit(24.0) == "24:00:00"
-        old = cases["nemoh_sharp_fixed_m1"]
-        assert limit_hours(old) == max(0.5, 2.0 * wall_hours(old)), "a difference Nemoh case keeps its limit"
-        labels = dict(nemoh_batches([c for c in cases.values() if c.solver == "nemoh"]))
-        assert sorted(l for l in labels if l.startswith("nemoh_fs_")) == ["nemoh_fs_oc4_m1", "nemoh_fs_sharp_m1", "nemoh_fs_sharp_m2"]
-        assert all(c.nemoh_contrib != 3 for l, cs in labels.items() if not l.startswith("nemoh_fs_") for c in cs), "batches"
     finally:
         shutil.rmtree(root, ignore_errors=True)
-    print("oc4_inner_mesh  FSInnerMesh.pnl written for the full OC4 case only, %d triangles, circle R = %.2f m about (%.2f, 0); "
-          "Nemoh mesh %s panels" % (len(inner.panels), reach, centre[0], header[2]))
-    print("nemoh_limits    8 h, 24 h, 24 h for the free-surface Nemoh runs, one allocation each; difference cases unchanged")
+    assert time_limit(8.0) == "8:00:00" and time_limit(24.0) == "24:00:00"
+    body, full = cases["q_oc4_free_m1"], cases["q_oc4_indsum_free_m1"]
+    assert limit_hours(body) == max(0.5, 2.0 * wall_hours(body)), "the limit of a body case"
+    assert limit_hours(full) == max(FULL_LIMIT_FLOOR_H, FULL_LIMIT_FACTOR * wall_hours(full)), "the limit of a full case"
+    print("oc4_inner_mesh  FSInnerMesh.pnl written for the full OC4 case only, %d triangles, circle R = %.2f m about (%.2f, 0)"
+          % (len(inner.panels), reach, centre[0]))
+    print("time_limit      8:00:00 and 24:00:00; limits of a body and a full case by the rule")
 
 
-def dry_run(case, head_lines=6):
-    """Write a case into a temporary folder, print the input files it would write, delete the folder, run nothing: for a HAMS
-    case ControlFile.in and SecondOrder.in; for a Nemoh case Nemoh.cal, and of a free-surface mesh (nemoh_contrib = 3) its
-    first line (isym, nodes, panels, segments) and head_lines lines of the nodes."""
+def dry_run(case):
+    """Write a case into a temporary folder, print the input files it would write (ControlFile.in and SecondOrder.in),
+    delete the folder, run nothing."""
     import shutil
     import tempfile
     root = tempfile.mkdtemp(prefix="dry_run_")
     try:
-        if case.solver == "nemoh":
-            base = write_nemoh_case(case, root)
-            names = ["Nemoh.cal"]
-        else:
-            base = write_hams_case(case, root, CPUS)
-            names = ["ControlFile.in", "SecondOrder.in"]
-        print("%s (%s, %d panels): the input it would write, nothing is run" % (case.name, case.solver, panels_of(case)))
-        for name in names:
+        base = write_hams_case(case, root, CPUS)
+        print("%s (%d panels): the input it would write, nothing is run" % (case.name, panels_of(case)))
+        for name in ("ControlFile.in", "SecondOrder.in"):
             print("\n--- %s ---" % name)
             with open(os.path.join(base, name)) as f:
                 print(f.read().rstrip())
-        fs = os.path.join(base, "FSmesh.dat")
-        if os.path.exists(fs):
-            with open(fs) as f:
-                lines = f.read().splitlines()
-            print("\n--- FSmesh.dat (%d lines; isym, nodes, panels, waterline segments, then the nodes) ---" % len(lines))
-            print("\n".join(lines[:head_lines]))
-            print("...\n" + "\n".join(lines[-3:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -1496,50 +1220,6 @@ def collect_hams(case, root, result, reference_roots=()):
     return rows
 
 
-def read_nemoh_drift(path):
-    """The diagonal of OUT_QTFM_N.dat: real part over rho g, by (omega, beta1, beta2, dof)."""
-    values = {}
-    for line in open(path):
-        columns = line.split()
-        if len(columns) < 9 or not columns[0][0].isdigit():
-            continue
-        if abs(float(columns[0]) - float(columns[1])) < 1e-6:
-            values[(round(float(columns[0]), 2), round(float(columns[2]), 1), round(float(columns[3]), 1),
-                    int(columns[4]))] = float(columns[7])
-    return values
-
-
-def read_nemoh_matrix(path):
-    """Added mass or damping of a Nemoh output file, by rounded frequency, as a 6 x 6 list."""
-    numbers = open(path).read().split("\n")
-    out = {}
-    i = 1
-    while i + 6 < len(numbers) and numbers[i].strip():
-        out[round(float(numbers[i]), 2)] = [[float(text) for text in numbers[i + 1 + r].split()] for r in range(6)]
-        i += 7
-    return out
-
-
-def read_nemoh_tec(path, zone=1):
-    """Numeric rows of one zone of a Tecplot output file of Nemoh, by rounded frequency. zone counts from 1."""
-    rows = {}
-    current = 0
-    for line in open(path, errors="replace"):
-        if line.lstrip().lower().startswith("zone"):
-            if "I=" in line:
-                current += 1
-            continue
-        if current != zone:
-            continue
-        try:
-            values = [float(text) for text in line.split()]
-        except ValueError:
-            continue
-        if values:
-            rows[round(values[0], 2)] = values[1:]
-    return rows
-
-
 def read_hams_first_order(folder):
     """A, B, |X| and |RAO| of the WAMIT format output."""
     a, b, x, rao = {}, {}, {}, {}
@@ -1554,75 +1234,6 @@ def read_hams_first_order(folder):
             if len(c) >= 5:
                 table[(round(float(c[0]), 2), round(float(c[1]), 1), int(c[2]))] = float(c[3])
     return a, b, x, rao
-
-
-def hams_case_for_nemoh(case, cases, velocity):
-    """The HAMS case on the same mesh and motion as a Nemoh case, or None."""
-    short = {"differencing": "diff", "source": "src"}[velocity]
-    if case.mean_drift == 2:
-        name = "n_pair_%s_%s_%s" % (case.hull, case.motion, tag(case.multiple))
-        return cases.get(name) if velocity == "differencing" else None
-    for name in ("a_%s_%s_%s_%s" % (case.hull, case.motion, short, tag(case.multiple)),
-                 "n_%s_%s_%s_%s" % (case.hull, case.motion, short, tag(case.multiple)),
-                 "d_base_%s_%s_%s_%s" % (case.hull, case.motion, short, tag(case.multiple))):
-        if name in cases:
-            return cases[name]
-    return None
-
-
-def collect_nemoh(case, root, cases, result):
-    """Rows of Nemoh against the HAMS case on the same mesh, for the shared frequencies. A second list has first-order values."""
-    base = os.path.join(root, case.name)
-    drift = read_nemoh_drift(os.path.join(base, "results", "QTF", "OUT_QTFM_N.dat"))
-    rows = []
-    first_order = []
-    for velocity in ("differencing", "source"):
-        partner = hams_case_for_nemoh(case, cases, velocity)
-        if partner is None:
-            continue
-        folder = os.path.join(root, partner.name, "output", "Wamit_format")
-        near_path = os.path.join(folder, "MeanDriftPressure.9")
-        if not os.path.exists(near_path):
-            continue
-        near = read_drift(near_path)
-        far = read_drift(os.path.join(folder, "MeanDriftMomentum.8"))
-        for (omega, beta1, beta2, index), value in sorted(near.items()):
-            key = (round(omega, 2), round(beta1, 1), round(beta2, 1), index)
-            if index in (1, 2, 6) and key in drift:
-                scale = math.hypot(near.get((omega, beta1, beta2, 1), 0.0), near.get((omega, beta1, beta2, 2), 0.0))
-                rows.append(dict(nemoh_case=case.name, hams_case=partner.name, velocity=velocity, panels=panels_of(case), omega=omega,
-                                 beta1=beta1, beta2=beta2, index=index, hams_near="%.6g" % value,
-                                 hams_far="%.6g" % far.get((omega, beta1, beta2, index), float("nan")),
-                                 nemoh="%.6g" % drift[key], near_against_nemoh_pct=percent(value, drift[key], scale)))
-    partner = hams_case_for_nemoh(case, cases, "differencing")
-    if partner is not None and os.path.exists(os.path.join(root, partner.name, "output", "Wamit_format", "AmssDamp.1")):
-        a, b, x, rao = read_hams_first_order(os.path.join(root, partner.name, "output", "Wamit_format"))
-        added = read_nemoh_matrix(os.path.join(base, "results", "CM.dat"))
-        damping = read_nemoh_matrix(os.path.join(base, "results", "CA.dat"))
-        excitation = read_nemoh_tec(os.path.join(base, "results", "ExcitationForce.tec"))
-        motion = read_nemoh_tec(os.path.join(base, "Motion", "RAO.tec"))
-        for omega in sorted(set(key[0] for key in a)):
-            if omega not in added:
-                continue
-            for i, j in ((1, 1), (3, 3), (5, 5), (1, 5)):
-                first_order.append(dict(quantity="A%d%d" % (i, j), panels=panels_of(case), omega=omega,
-                                        hams=a[(omega, i, j)] * make_mesh.RHO, nemoh=added[omega][i - 1][j - 1]))
-                first_order.append(dict(quantity="B%d%d" % (i, j), panels=panels_of(case), omega=omega,
-                                        hams=b[(omega, i, j)] * make_mesh.RHO * omega, nemoh=damping[omega][i - 1][j - 1]))
-            for i in (1, 3, 5):
-                if (omega, 0.0, i) in x and omega in excitation:
-                    first_order.append(dict(quantity="X%d" % i, panels=panels_of(case), omega=omega,
-                                            hams=x[(omega, 0.0, i)] * make_mesh.RHO * make_mesh.G,
-                                            nemoh=excitation[omega][2 * (i - 1)]))
-                if (omega, 0.0, i) in rao and omega in motion and case.motion == "free":
-                    # Nemoh gives rotations in degrees per metre
-                    first_order.append(dict(quantity="RAO%d" % i, panels=panels_of(case), omega=omega,
-                                            hams=rao[(omega, 0.0, i)],
-                                            nemoh=motion[omega][i - 1] * (math.pi / 180.0 if i > 3 else 1.0)))
-        for row in first_order:
-            row["nemoh_case"] = case.name
-            row["difference_pct"] = percent(row["hams"], row["nemoh"], 1e-12)
-    return rows, first_order
 
 
 def write_csv(path, rows):
@@ -1679,10 +1290,10 @@ def gate_lines(cases, rows):
 
 
 def collect(args):
-    """Write the table of drift values and errors for each finished case, and against Nemoh. Prints time and memory against the
-    estimates, and with --control the lines of the control-surface gates."""
+    """Write the table of drift values and errors for each finished case. Prints time and memory against the estimates, and
+    with --control the lines of the control-surface gates."""
     cases = {case.name: case for case in cases_of(args.control, study_of(args))}
-    hams_rows, nemoh_rows, first_rows = [], [], []
+    hams_rows = []
     print("| Case | Code | Panels | Wall (s) | Estimate (s) | Peak (GB) | Estimate (GB) |")
     print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for name in sorted(os.listdir(args.root)):
@@ -1695,20 +1306,10 @@ def collect(args):
             (result.get("peak_bytes") or 0.0) / 1e9, result["estimate_gb"]))
         if result["code"] or name not in cases:
             continue
-        if cases[name].solver == "nemoh":
-            rows, first = collect_nemoh(cases[name], args.root, cases, result)
-            nemoh_rows += rows
-            first_rows += first
-        else:
-            hams_rows += collect_hams(cases[name], args.root, result, (args.reference,) if args.reference else ())
+        hams_rows += collect_hams(cases[name], args.root, result, (args.reference,) if args.reference else ())
     out = args.out or os.path.join(args.root, "drift_table.csv")
     write_csv(out, hams_rows)
     print("%d rows in %s" % (len(hams_rows), out))
-    for label, rows in (("nemoh", nemoh_rows), ("first_order", first_rows)):
-        if rows:
-            other = out.replace(".csv", "_%s.csv" % label)
-            write_csv(other, rows)
-            print("%d rows in %s" % (len(rows), other))
     if args.control:
         lines = gate_lines(cases, hams_rows)
         gate_path = out.replace(".csv", "_gate.txt")
@@ -1778,10 +1379,7 @@ FULL_COST_NOTE = "body cost, FS not modelled"
 
 def limit_hours(case):
     """The Slurm time limit of a case in hours: twice the estimate, at least 30 minutes; for qtf_terms = full FULL_LIMIT_FACTOR
-    times the (body) estimate, at least FULL_LIMIT_FLOOR_H. A case with limit_h has that: the Nemoh runs with the free-surface
-    integral (nemoh_contrib = 3), whose time the model does not give (stage table of the Phase 6b plan)."""
-    if case.limit_h is not None:
-        return case.limit_h
+    times the (body) estimate, at least FULL_LIMIT_FLOOR_H."""
     if case.qtf_terms == "full":
         return max(FULL_LIMIT_FLOOR_H, FULL_LIMIT_FACTOR * wall_hours(case))
     return max(0.5, 2.0 * wall_hours(case))
@@ -1846,7 +1444,7 @@ def write_slurm(args):
     if args.batch:
         classes = ((args.batch, 0.0, float("inf")),)
     for label, low, high in classes:
-        chosen = [case for case in cases if case.solver == "hams" and low <= wall_hours(case) < high]
+        chosen = [case for case in cases if low <= wall_hours(case) < high]
         if not chosen:
             continue
         with open(os.path.join(out, label + ".txt"), "w", newline="\n") as f:
@@ -1859,45 +1457,12 @@ def write_slurm(args):
             f.write("python3 %s run %s --case \"$CASE\" --hams %s/hamsmrel_grn4 --hams-grn8 %s/hamsmrel_grn8 --threads %d%s\n" % (
                 script, root, root, root, cpus,
                 " --control " + args.control if args.control else qtf_flag(study_of(args))))
-
-    # Nemoh is run with one thread per case, as many at a time as there are cases, in one allocation per batch
-    # (nemoh_batches: nemoh.txt, or nemoh_<hull>_m<k>.txt for a hull with batches of its own)
-    for label, chosen in nemoh_batches([case for case in cases if case.solver == "nemoh"]):
-        if len(chosen) > NEMOH_CPUS:
-            raise ValueError("%s has %d Nemoh runs for %d CPUs" % (label, len(chosen), NEMOH_CPUS))
-        with open(os.path.join(out, label + ".txt"), "w", newline="\n") as f:
-            f.write("\n".join(case.name for case in chosen) + "\n")
-        limit = args.limit or time_limit(max(limit_hours(case) for case in chosen))
-        with open(os.path.join(out, label + ".sbatch"), "w", newline="\n") as f:
-            f.write(SBATCH_HEAD.format(name="drift_" + label, limit=limit, log=label + "_%j.log",
-                                       **dict(head, cpus=NEMOH_CPUS, memory=NEMOH_MEMORY_GB)).replace(
-                "export OMP_NUM_THREADS=%d" % NEMOH_CPUS, "export OMP_NUM_THREADS=1"))
-            f.write("# Needs a build of Nemoh on Snellius, kept outside the repository. Set NEMOH_BUILD to its build folder.\n")
-            f.write("NEMOH_BUILD=${NEMOH_BUILD:?set NEMOH_BUILD}\n")
-            f.write("xargs -P %d -I{} python3 %s run %s --case {} --hams none --nemoh-build $NEMOH_BUILD --threads 1%s < %s/%s.txt\n" % (
-                len(chosen), script, root, qtf_flag(study_of(args)), jobs, label))
     print("Scripts in %s, for %s on the cluster, with logs in %s. Nothing was submitted." % (out, jobs, logs))
 
 
 def only_prefixes(only):
     """The argument of str.startswith for --only: a tuple of the given prefixes, or "" (every name) without --only."""
     return tuple(only) if only else ""
-
-
-def nemoh_batches(cases):
-    """[(label, cases)] of the Nemoh allocations: one "nemoh" for the hulls without batches of their own, and one
-    "nemoh_<hull>_m<k>" per multiple of a hull with HULLS nemoh_batches (OC4: m1 and m2 are approved and run apart). The runs
-    with the free-surface integral (nemoh_contrib = 3) are one allocation each, "nemoh_fs_<hull>_m<k>", since their stages are
-    approved apart and have their own time limits."""
-    groups = {}
-    for case in cases:
-        own = HULLS[case.hull].get("nemoh_batches")
-        if case.nemoh_contrib == 3:
-            label = "nemoh_fs_%s_%s" % (case.hull, tag(case.multiple))
-        else:
-            label = "nemoh_%s_%s" % (case.hull, tag(case.multiple)) if own else "nemoh"
-        groups.setdefault(label, []).append(case)
-    return sorted(groups.items())
 
 
 def job_table(tier, markdown, control=None, qtf=False, only=None):
@@ -1925,14 +1490,10 @@ def job_table(tier, markdown, control=None, qtf=False, only=None):
             if case.qtf_terms == "full":
                 setting.append(FULL_COST_NOTE)
             setting += ["%s %s" % item for item in sorted(case.extra_options.items()) if item[0].startswith("qtf_fs_")]
-            if case.solver == "hams" and HULLS[case.hull].get("cf_points"):
+            if HULLS[case.hull].get("cf_points"):
                 setting.append("C+F %d" % HULLS[case.hull]["cf_points"][case.multiple])
-        if case.solver == "nemoh":
-            setting.append("Nemoh" + {1: "", 2: " DUOK+HASBO", 3: " DUOK+HASBO+HASFS+ASYMP"}[case.nemoh_contrib])
-        count = case.nemoh_range[2] if case.solver == "nemoh" else len(case.frequencies)
-        rows.append((case.name, case.group, case.question, case.hull, case.motion,
-                     "-" if case.solver == "nemoh" else case.velocity, ", ".join(setting) or "-",
-                     "%d" % (panels_of(case) + lid_panels_of(case)), "%d" % count, "%d" % len(case.headings),
+        rows.append((case.name, case.group, case.question, case.hull, case.motion, case.velocity, ", ".join(setting) or "-",
+                     "%d" % (panels_of(case) + lid_panels_of(case)), "%d" % len(case.frequencies), "%d" % len(case.headings),
                      "%.2f" % wall_hours(case), "%.2f" % memory_gb(case), case.where))
     if markdown:
         print("| " + " | ".join(head) + " |")
@@ -1943,22 +1504,14 @@ def job_table(tier, markdown, control=None, qtf=False, only=None):
         for row in rows:
             print("  ".join(row))
     print()
-    for label, chosen in (("HAMS on Snellius, 32 threads each", [c for c in cases if c.solver == "hams"]),
-                          ("Nemoh on Snellius, 1 thread each", [c for c in cases if c.solver == "nemoh" and c.where == "snellius"]),
-                          ("Nemoh on the laptop", [c for c in cases if c.where == "laptop"])):
-        hours = sum(wall_hours(c) for c in chosen)
-        longest = max([wall_hours(c) for c in chosen] or [0.0])
-        print("%s: %d runs, %.1f wall h in sum, longest %.2f h, largest memory %.1f GB" % (
-            label, len(chosen), hours, longest, max([memory_gb(c) for c in chosen] or [0.0])))
+    hours = sum(wall_hours(c) for c in cases)
+    longest = max([wall_hours(c) for c in cases] or [0.0])
+    print("HAMS on Snellius, 32 threads each: %d runs, %.1f wall h in sum, longest %.2f h, largest memory %.1f GB" % (
+        len(cases), hours, longest, max([memory_gb(c) for c in cases] or [0.0])))
     if any(c.qtf_terms == "full" for c in cases):
         print("qtf_terms = full runs (%s): the time and memory are those of body; the Slurm limit is %g x the time, at least %g h" % (
             FULL_COST_NOTE, FULL_LIMIT_FACTOR, FULL_LIMIT_FLOOR_H))
-    hams_hours = sum(wall_hours(c) for c in cases if c.solver == "hams")
-    print("Charged: HAMS %.1f job hours, %.0f CPU-hours, %.0f SBU" % (hams_hours, hams_hours * CHARGED_CPUS, hams_hours * SBU_PER_JOB_HOUR))
-    for label, chosen in nemoh_batches([c for c in cases if c.solver == "nemoh" and c.where == "snellius"]):
-        hours = max(wall_hours(c) for c in chosen)
-        print("Charged: Nemoh allocation %s (%d runs, %d CPUs) %.1f job hours, %.0f CPU-hours, %.0f SBU" % (
-            label, len(chosen), NEMOH_CPUS, hours, hours * NEMOH_CPUS, hours * NEMOH_CPUS * SBU_PER_JOB_HOUR / CHARGED_CPUS))
+    print("Charged: HAMS %.1f job hours, %.0f CPU-hours, %.0f SBU" % (hours, hours * CHARGED_CPUS, hours * SBU_PER_JOB_HOUR))
 
 
 def main():
@@ -1967,9 +1520,9 @@ def main():
     sub.required = True
 
     control_help = "the control-surface study: all frequencies, or `cheap` with three at the m4 cases of the green route"
-    qtf_help = "the QTF study: quadratic QTFs on the Nemoh grid (qtf_cases)"
+    qtf_help = "the QTF study: quadratic QTFs on QTF_FREQUENCY_RANGE (qtf_cases)"
     linton_help = "the Linton & Evans array: four bottom-mounted cylinders against linton_evans_reference.py (linton_evans_cases)"
-    potential_help = "the QTF potential study: QTF_Indirect.11d with qtf_terms = body or full, and Nemoh DUOK + HASBO (qtf_potential_cases)"
+    potential_help = "the QTF potential study: QTF_Indirect.11d with qtf_terms = body or full (qtf_potential_cases)"
 
     sub.add_parser("check", help="self-checks of the Phase 6b cases (no run)")
 
@@ -1998,7 +1551,6 @@ def main():
         p.add_argument("--hams", required=command == "calibrate")   # run: not needed with --dry-run (checked below)
         p.add_argument("--threads", type=int, default=os.cpu_count())
         p.add_argument("--hams-grn8")
-        p.add_argument("--nemoh-build")
         if command == "run":
             p.add_argument("--case", required=True)
             p.add_argument("--dry-run", action="store_true",
@@ -2045,10 +1597,7 @@ def main():
         for case in cases_of(args.control, study_of(args)):
             if (args.case and case.name != args.case) or (args.group and case.group != args.group):
                 continue
-            if case.solver == "nemoh":
-                write_nemoh_case(case, args.root)
-            else:
-                write_hams_case(case, args.root, CPUS)
+            write_hams_case(case, args.root, CPUS)
     elif args.command == "run":
         found = [case for case in cases_of(args.control, study_of(args)) if case.name == args.case]
         if not found:

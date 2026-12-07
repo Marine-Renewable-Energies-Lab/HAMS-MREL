@@ -112,7 +112,7 @@ This section describes how the second-order code is built, so that it can be cha
 
 ### Moment reference point
 
-The input key `moment_origin` selects the point the second-order moments are taken about. The default, `fixed`, is `XR` at its mean, space-fixed position: the moment of WAMIT v7.6 eq. 15.53, $\int (X \times N) P\,ds$ with $X$ the inertial position, which WAMIT writes as i = 4, 5, 6 (manual sec. 5.2). With `moving` the moments are about `XR` moving with the body, $x_r + \xi$, which WAMIT also writes as i = -4, -5, -6 ("the moment about the moving origin", sec. 5.2) and which Nemoh v3.0.3 and HydroStar give. The two differ by $P(\xi \times F^{(1)})$, where $F^{(1)} = G + F_{hs}$ is the first-order force of the fluid. $G$ is the dynamic pressure force. $F_{hs} = -\rho g A_{wp}(\xi_3 + y_f\alpha_1 - x_f\alpha_2)\,\mathbf{k}$ is the hydrostatic force, which is vertical. `moment_transfer` (`NearFieldDrift.f90`) computes it for both kernels.
+The input key `moment_origin` selects the point the second-order moments are taken about. The default, `fixed`, is `XR` at its mean, space-fixed position: the moment of WAMIT v7.6 eq. 15.53, $\int (X \times N) P\,ds$ with $X$ the inertial position, which WAMIT writes as i = 4, 5, 6 (manual sec. 5.2). With `moving` the moments are about `XR` moving with the body, $x_r + \xi$, which WAMIT also writes as i = -4, -5, -6 ("the moment about the moving origin", sec. 5.2) and which HydroStar gives. The two differ by $P(\xi \times F^{(1)})$, where $F^{(1)} = G + F_{hs}$ is the first-order force of the fluid. $G$ is the dynamic pressure force. $F_{hs} = -\rho g A_{wp}(\xi_3 + y_f\alpha_1 - x_f\alpha_2)\,\mathbf{k}$ is the hydrostatic force, which is vertical. `moment_transfer` (`NearFieldDrift.f90`) computes it for both kernels.
 
 - **Near field.** In eq. 15.55, $\xi \times G$ is part of term IV, and in eq. 15.57, $\xi \times F_{hs}$ is part of term V. `near_field_pair(..., moving_point = .TRUE.)` leaves both out, so the moving-point terms still sum to the total. The space-fixed code path is the code before the key, unchanged.
 - **Control surface.** A momentum balance on a fixed C gives the moment about a space-fixed point, so `ControlSurfaceDrift` always gives Lee's $M_S$ about the fixed `XR`. With `moving`, `control_output` subtracts `moment_transfer` and writes it as term 17.
@@ -120,7 +120,7 @@ The input key `moment_origin` selects the point the second-order moments are tak
 - **Potential part.** $T_{pot}$, $T_{dir}$ and the free-surface part integrate second-order quantities over the mean surface, with moments from $\psi_4$ to $\psi_6$. They have no first-order moment arm, so they are the same for both settings.
 - **Second-order motion.** `pair_force` always takes the moving point. (2) of `QTFMotion` has no second-order inertia terms. About a space-fixed point, the rate of change of angular momentum would carry $\xi \times m\ddot\xi$, which for a free body is the $P(\xi \times F^{(1)})$ that the moving point leaves out. With `fixed`, the log says that the force files and the motion use different points.
 
-For a free body with its centre of gravity at `XR` and no external stiffness or damping, $F^{(1)} = -\omega^2 m\,\xi$, so the difference is $-\tfrac14 m(\omega_2^2 - \omega_1^2)\,\xi_1 \times \xi_2^*$ under `KERNEL_DIFF`, and the same with $\xi_2$ for `KERNEL_SUM` (unit test `moment_transfer_free_body`). It is zero for the mean drift but not for the QTFs, where it can be large near a resonance; Nemoh and HydroStar give the moments about the moving point (`moving`). With the centre of gravity away from `XR`, external stiffness or damping, or several bodies, the mean drift moments change as well. Tests: `moving_point_moments` (near field, both kernels), `moment_origin_files` (files and motion), and the input test.
+For a free body with its centre of gravity at `XR` and no external stiffness or damping, $F^{(1)} = -\omega^2 m\,\xi$, so the difference is $-\tfrac14 m(\omega_2^2 - \omega_1^2)\,\xi_1 \times \xi_2^*$ under `KERNEL_DIFF`, and the same with $\xi_2$ for `KERNEL_SUM` (unit test `moment_transfer_free_body`). It is zero for the mean drift but not for the QTFs, where it can be large near a resonance; HydroStar gives the moments about the moving point (`moving`). With the centre of gravity away from `XR`, external stiffness or damping, or several bodies, the mean drift moments change as well. Tests: `moving_point_moments` (near field, both kernels), `moment_origin_files` (files and motion), and the input test.
 
 ### Store of the first-order states
 
@@ -219,7 +219,7 @@ The direct solution of the difference-frequency second-order potential with body
 
 T_dir,k = iΩρ ∬_S (φ_I2 + φ_D) n_k dS.
 
-For the same B and Q_D = 0, Green's theorem on φ_D and ψ_k (both harmonic in the fluid, with the same free-surface and radiation conditions at Ω) gives ∬_S φ_D n_k dS = ∬_S ψ_k ∂φ_D/∂n dS, so T_dir,k = T_pot,k of the potential part [derived by Green's second identity; the indirect form is Molin 1979]. Nemoh's `.12d` (direct) and `.11d` (indirect) are the same pair, and the two must converge to each other. That is what the `.12d` against `.11d` check tests.
+For the same B and Q_D = 0, Green's theorem on φ_D and ψ_k (both harmonic in the fluid, with the same free-surface and radiation conditions at Ω) gives ∬_S φ_D n_k dS = ∬_S ψ_k ∂φ_D/∂n dS, so T_dir,k = T_pot,k of the potential part [derived by Green's second identity; the indirect form is Molin 1979]. The direct and the indirect load must therefore converge to each other. That is what the `.12d` against `.11d` check tests.
 
 **Modules.**
 
@@ -251,7 +251,7 @@ The panel integrals of G and ∇_ξ G come from the stored arrays of the left si
 
 **Tests.** Unit tests in `test/test_qtf_direct.f90` (collected as `qtf_direct`; right side, B2 forms, solve, lid), `test/test_qtf.f90` (`qtf_direct_omegas_all`, `qtf_direct_missing`) and `test/test_second_order_input.f90` (`qtf_direct_key`, `qtf_direct_needs_body`). Integration tests in `test/test_integration_drift.f90`: `run_qtf_direct_cases` and `run_qtf_direct_sharp_m2` make the runs; `qtf_direct_file_layout`, `direct_vs_indirect_round`, `direct_vs_indirect_sharp`, `direct_half_matches_full`, `direct_two_bodies`, `direct_diagonal`, `direct_gmres` (`ISOLV = 2`), `direct_irr_runs`, `direct_vs_indirect_irr_file` and `direct_no_lid_stops` check the file, the agreement with `.11d`, the symmetry images, two bodies, the diagonal, the LU-per-Ω path, the lid and the stops. The limits are measured values with a margin; the printed values are in the test output.
 
-Sources: Molin (1979), Ogilvie (1983) and Chen (1988) as under the potential part. Kurnia, R., Ducrozet, G. (2023). NEMOH: open-source boundary element solver for first- and second-order hydrodynamic loads. Comput. Phys. Commun. 292, 108885 (the direct and the indirect load). The equality of the two loads is derived above by Green's second identity.
+Sources: Molin (1979), Ogilvie (1983) and Chen (1988) as under the potential part. The equality of the two loads is derived above by Green's second identity.
 
 #### Free-surface forcing of the direct solve
 

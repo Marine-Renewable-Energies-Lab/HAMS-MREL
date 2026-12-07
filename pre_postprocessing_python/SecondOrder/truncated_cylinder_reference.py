@@ -429,7 +429,7 @@ reproducible from the repository): every tested sign agrees (210 values); HAMS's
 SLOW_CHECKS: it reads data outside the repository and computes the 22 reference rows.
 
 QTF potential part. python -I truncated_cylinder_reference.py qtf-potential --out CSV [--motion fixed|free|both]
-[--grid nemoh|hams] [--max-dw 0.3] [--light] writes the reference of QTF_Indirect.11d (qtf_terms = body): for every pair
+[--grid coarse|hams] [--max-dw 0.3] [--light] writes the reference of QTF_Indirect.11d (qtf_terms = body): for every pair
 omega_i <= omega_j of the grid within max-dw, heading 0, the quadratic T-_ij of the qtf subcommand (same columns) and the
 five body-forcing terms of the second-order potential's load, FK, ID, B1, B2, B3 (the order of QTF_PotentialTerms.txt),
 F/(rho g), M_y in m about the origin, e^(-i omega t) (the files hold the conjugates). The free-surface integral of the
@@ -506,7 +506,7 @@ about 22 min of the run without --free-surface. fs_states are kept only while a 
 time, 4.5 MB each).
 
 Second-order motion (Phase 6c). python -I truncated_cylinder_reference.py qtf-motion --out CSV [--kernel diff|sum]
-[--k-ext K11] [--b-ext B11] [--grid motion|nemoh|hams] [--light] [--free-surface] [--from CSV] solves, for each pair of
+[--k-ext K11] [--b-ext B11] [--grid motion|coarse|hams] [--light] [--free-surface] [--from CSV] solves, for each pair of
 the kernel, the motion of the free cylinder [-Omega**2 (M + A) - i Omega (B + B_ext) + C + K_ext] xi = rho g T on surge,
 heave and pitch, with T the total of qtf-potential (computed, or read from its CSV with --from), A and B at |Omega| from
 the same psi solutions, M and C of body_matrices, and a surge spring and damper (default
@@ -1853,7 +1853,7 @@ def _pair(fi, gi, fj, gj):
 def _pair_sum(fi, gi, fj, gj):
     """The sum-frequency kernel T+: (fi gj + fj gi)/4, elementwise, with the normalisation of _pair: the products
     f g exp(-i (omega_i + omega_j) t), no conjugate, so symmetric in i and j. Used by check_pair_symmetry and qtf_table;
-    the values of qtf_table are compared with HAMS-MREL and Nemoh by qtf_compare.py."""
+    the values of qtf_table are compared with HAMS-MREL by qtf_compare.py."""
     return 0.25 * (fi * gj + fj * gi)
 
 
@@ -2526,7 +2526,7 @@ def check_pair_symmetry():
                                            "max |T+_ij - T+_ji|/max |T+_ij| %.1e" % (worst, worst_sum))
 
 
-QTF_FREQUENCIES = tuple(round(0.40 + 0.05 * i, 2) for i in range(21))   # the grid of the Nemoh runs (NEMOH_FREQUENCY_RANGE)
+QTF_FREQUENCIES = tuple(round(0.40 + 0.05 * i, 2) for i in range(21))   # the coarse grid (COARSE_FREQUENCY_RANGE)
 QTF_COLUMNS = ("motion", "omega_i", "omega_j", "kernel", "Fx_re", "Fx_im", "Fz_re", "Fz_im", "My_re", "My_im")
 
 
@@ -2538,7 +2538,7 @@ def qtf_table(cyl, frequencies, motion, n_modes, p_max, orders, xr=(0.0, 0.0, 0.
     are kept.
 
     Phase of the wave. The solutions here take HAMS's VINP as the incident potential, so their wave has elevation
-    eta_I = -i A e^(i k x) (module docstring, "Incident wave"), while the QTFs of HAMS-MREL and Nemoh are per unit
+    eta_I = -i A e^(i k x) (module docstring, "Incident wave"), while the QTFs of HAMS-MREL are per unit
     amplitude of a wave with eta_I = A e^(i k x) at the origin (the physical potential is i VINP). Every
     first-order quantity here is therefore -i times that of the unit wave. The factor cancels in T- (one factor
     conjugated) and in the mean drift, but gives (-i)**2 = -1 in T+, so the sum rows are multiplied by -1."""
@@ -2563,7 +2563,7 @@ def qtf_table(cyl, frequencies, motion, n_modes, p_max, orders, xr=(0.0, 0.0, 0.
 def check_qtf_diagonal():
     """The diagonal of qtf_table (kernel diff) is the mean drift of near_field, fixed and free at 0.70 and 0.95 rad/s,
     LIGHT_RESOLUTION, to 1e-12. Both go through near_field_terms_states, so this checks the table's bookkeeping only; the
-    sign of its sum rows is checked against HAMS-MREL and Nemoh by qtf_compare.py (docs/second_order_validation.md on the
+    sign of its sum rows is checked against HAMS-MREL by qtf_compare.py (docs/second_order_validation.md on the
     additional-validation branch)."""
     cyl, res = Cylinder(), LIGHT_RESOLUTION
     quad = body_quadrature(cyl, NEAR_QUADRATURE["n_corner"], NEAR_QUADRATURE["n_far"])
@@ -5512,7 +5512,7 @@ def main(argv=None):
     p_check.add_argument("names", nargs="*", metavar="NAME")
     p_ref = sub.add_parser("reference", help="reference values, the convergence table and all checks")
     p_ref.add_argument("--out", metavar="CSV", help="write the reference rows to this CSV file")
-    p_qtf = sub.add_parser("qtf", help="quadratic QTF of the near-field terms on the grid of the Nemoh runs")
+    p_qtf = sub.add_parser("qtf", help="quadratic QTF of the near-field terms on the coarse grid (QTF_FREQUENCIES)")
     p_qtf.add_argument("--out", metavar="CSV", required=True)
     p_qtf.add_argument("--motion", choices=("fixed", "free", "both"), default="both")
     p_pot = sub.add_parser("qtf-potential", help="body-forcing part of the second-order potential of the difference QTF, "
@@ -5520,8 +5520,8 @@ def main(argv=None):
     p_pot.add_argument("--out", metavar="CSV", required=True)
     p_pot.add_argument("--motion", choices=("fixed", "free", "free_damped", "both"), default="both",
                        help="both: fixed and free; free_damped: the free body with drift_convergence.SHARP_DAMPING")
-    p_pot.add_argument("--grid", choices=("nemoh", "hams"), default="nemoh",
-                       help="nemoh: 0.40 ... 1.40 step 0.05 (QTF_FREQUENCIES); hams: step 0.01, the grid of the "
+    p_pot.add_argument("--grid", choices=("coarse", "hams"), default="coarse",
+                       help="coarse: 0.40 ... 1.40 step 0.05 (QTF_FREQUENCIES); hams: step 0.01, the grid of the "
                             "--qtf-potential cases (QTF_FINE_FREQUENCIES)")
     p_pot.add_argument("--max-dw", type=float, default=QTF_MAX_DW)
     p_pot.add_argument("--kernel", choices=("diff", "sum"), default="diff",
@@ -5547,7 +5547,7 @@ def main(argv=None):
     p_mot.add_argument("--b-ext", type=float, metavar="B11",
                        help="external surge damping, N s/m (default drift_convergence.SHARP_MOTION_B11, %g: 5 %%%% of "
                             "critical)" % drift_convergence.SHARP_MOTION_B11)
-    p_mot.add_argument("--grid", choices=("motion", "nemoh", "hams"), default="motion",
+    p_mot.add_argument("--grid", choices=("motion", "coarse", "hams"), default="motion",
                        help="motion: the grid of q_sharp_motion_free_m* (drift_convergence.QTF_MOTION_FREQUENCIES, "
                             "QTF_FREQUENCIES plus 1.013 rad/s, default); otherwise as qtf-potential")
     p_mot.add_argument("--max-dw", type=float, default=QTF_MAX_DW)

@@ -215,7 +215,7 @@ CONTAINS
       moment_moving = opts%moment_origin == 2
       IF (moment_moving) THEN
          WRITE (*, '(a)') ' Second-order moments: moment_origin = moving, about XR moving with each body (as WAMIT'// &
-            ' i = -4 to -6, Nemoh and HydroStar)'
+            ' i = -4 to -6, and HydroStar)'
       ELSE
          WRITE (*, '(a)') ' Second-order moments: moment_origin = fixed, about the space-fixed XR of each body (as WAMIT'// &
             ' i = 4 to 6)'
