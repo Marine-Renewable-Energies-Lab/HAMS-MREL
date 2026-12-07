@@ -102,7 +102,7 @@ This section begines on the next line after the previous one.
 | next | `23x,i16` | `IRSP` | Irregular frequencies: 1 for to remove them, 0 to keep them |
 | next | `23x,i16` | `NTHREAD` | Number of OpenMP threads; setting it to 1 removes parallelization |
 | (optional) | keyword, then free-format integer | `ISOLV` | Linear solver: 1 = direct LU (default), 2 = GMRES with H-matrix acceleration. Line is detected by the `Solver_type` keyword; the first integer after it is read and a trailing `# comment` is allowed. If the line is absent, ISOLV defaults to 1; if the value cannot be read, a warning is printed and ISOLV defaults to 1. See [iterative_solvers.md](iterative_solvers.md) for full details. |
-| (optional) | keyword, then free-format real | `DEEP_NUH` | Finite depth only: the deep-water Green function is used at the frequencies with nu*h = omega^2 h / g at or above this value (Nemoh v3 uses 20). The wave number and the rest of the solution stay those of finite depth. Line detected by the `Deep_water_switch` keyword, after the `Solver_type` line if there is one; a trailing `# comment` is allowed. Absent or 0: off. The bottom still changes the influence matrix of a deep hull by 0.1-0.4% at these frequencies (OC3 spar, draft 120 m in 320 m depth), so check the results against a run without it. |
+| (optional) | keyword, then free-format real | `DEEP_NUH` | Finite depth only: the deep-water Green function is used at the frequencies with nu*h = omega^2 h / g at or above this value (Nemoh v3 uses 20). The wave number and the rest of the solution stay those of finite depth. Line detected by the `Deep_water_switch` keyword, after the `Solver_type` line if there is one; a trailing `# comment` is allowed. Absent or 0: off. The bottom still changes the influence matrix of a deep hull by 0.1-0.4% at these frequencies (OC3 spar, draft 120 m in 320 m depth), so check the results against a run without it. Near an irregular frequency of a hull without a lid it can change the results strongly. See [Run time](#run-time) for the speed-up, the accuracy and when not to use it. |
 
 **`ISOL`: difference from the original HAMS.** In the original HAMS, both values give the total exciting force, by two formulations: `ISOL = 1` solves for the scattered potential and adds the incident potential in the force, and `ISOL = 2` solves for the total potential directly, with the incident potential on the right-hand side (`AssbMatx.f90`, `ASSB_DBC`, and `PotentWavForce.f90`, `EFORCE`, of github.com/YingyiLiu/HAMS). HAMS-MREL always solves for the scattered potential (`AssbMatx.f90`, `ASSB_DBC`, here), and the force routine is unchanged, so here `ISOL = 2` gives the scattered (diffraction) part only, without the Froude-Krylov force. A control file from the original HAMS with `ISOL = 2` should therefore use `ISOL = 1` in HAMS-MREL to get the same total force; `ISOL = 1` means the same in both programs.
 
@@ -131,6 +131,25 @@ If `separate_wamit_diffraction_and_radiation_files = true`, the radiation and di
 | next | free | - | Comment or blank line (ignored) |
 | next | `50x,i16` | `separate_wamit_diffraction_and_radiation_files` | Switch: 0 or 1. 0 for false, 1 for true. |
 
+
+## Run time
+
+The numbers below were measured on one node of the Dutch national supercomputer Snellius (AMD Genoa) with the current code, on the OC3 spar (4710 hull panels, 20 frequencies, difference QTF, depth 320 m) and the OC4 semisubmersible (5022 hull panels, 21 frequencies, difference and sum QTFs with the free-surface integral, depth 200 m).
+
+- **Threads (`NTHREAD`).** Use all the cores of one node. From one to 24 threads the wall time fell by a factor of 20 to 22 on every case measured; on a mesh of 3495 panels the speed-up was 2.0, 3.7, 7.6, 11.0 and 20.3 on 2, 4, 8, 12 and 24 threads.
+- **Finite depth costs more than deep water.** In finite depth the Green function of every panel pair is evaluated by series. On OC3 on one thread it took 83% of the run, and the LU factorisation 4.7%. With `H < 0` (deep water) these series are not used.
+- **Deep-water switch (`Deep_water_switch` in `ControlFile.in`).** At the frequencies with ν·h = ω²h/g at or above the given value, the hull influence matrices use the deep-water Green function; the wave number and the rest of the solution keep the finite depth. Nemoh v3 does the same at ν·h ≥ 20. With `Deep_water_switch 20`, on 24 threads:
+  - OC3 took 0.067 h instead of 0.119 h, and its results changed by at most 0.15% of the largest value of each mode;
+  - OC4 took 0.382 h instead of 0.484 h; its first-order results and difference QTF changed by at most 0.35%, and its sum QTF by less than 0.4% up to Ω = 1.7 rad/s, but by up to 25% at 1.95 rad/s, next to the first irregular frequency of the hull (1.99 rad/s). That hull has no lid.
+
+  Use the switch for long finite-depth runs whose high frequencies reach ν·h = 20. Keep it off, or remove the irregular frequencies with a lid (`IRSP = 1`), when the frequencies or sums come near an irregular frequency. Compare one run with and without it on the case at hand. The switch is off by default, and without it the results do not change.
+- **Linear solver (`Solver_type`).** Keep the direct LU solver (`ISOLV = 1`) at least up to about 5000 panels. On OC3 and OC4, GMRES (`ISOLV = 2`) was within 1% of LU on one thread and 1.05 to 1.3 times slower on 24 threads, because building the influence matrices takes most of the time. See [Iterative Solvers](iterative_solvers.md#performance-guidance).
+- **Second-order settings that cost the most.**
+  - `qtf_max_dw` and `qtf_max_sw` limit the pairs, and with them the second-order frequencies at which radiation-only solves are needed ([SecondOrder.in](#secondorderin-optional)).
+  - `qtf_b2 = control` adds field passes over the control surface; on fine hulls, hold the control surface fixed with `cs_margin`, `cs_bottom_margin` and `cs_panel_size` ([B2 and the control surface](#b2-and-the-control-surface)).
+  - `qtf_terms = full` adds one field pass per frequency over the inner free surface, often the largest part of the run ([Which terms to use](#which-terms-to-use)).
+  - `velocity_method = source` costs about twice the run time of `differencing` ([Which method to use](#which-method-to-use)).
+  - `qtf_direct = 1` adds one block solve per second-order frequency, and a factorisation for each one on the main grid ([Direct method](#direct-method)).
 
 ## Hydrostatic.in
 
@@ -432,6 +451,16 @@ The defaults are `velocity_method = source` (`differencing` with `ISOLV = 2` or 
 - **`source`** costs about twice the run time and cannot remove irregular frequencies: `IRSP = 1` is rejected, and it is far off at an irregular frequency. Keep away from them, or use `differencing` with a lid there.
 - **Waterline:** keep `extrapolate`. `field` is first order where `extrapolate` is second order; see [Limits](#limits).
 - **Settings:** `GRN_KIND = 8` and `ISOLV = 2` (GMRES) change the mean drift very little against the defaults.
+
+**QTFs and the other second-order outputs.**
+
+- **Difference QTF:** the indirect method (`QTF_Indirect.11d`), with the terms chosen as in [Which terms to use](#which-terms-to-use). Keep `qtf_b2 = control`: on a hull with sharp edges it is more accurate than the hull form of B2, which the direct method uses.
+- **Direct method (`qtf_direct = 1`):** use it as a check of the indirect QTF (with `qtf_b2 = body`, the two are equal to the mesh error) and when the second-order potential itself is needed, for the direct part of the field at points ([Partial second-order field](#partial-second-order-field-at-the-field-points)).
+- **Sum QTF:** `qtf_terms = full`; without the free-surface integral the sum is not usable. On a rounded cylinder the indirect (`.11s`) and direct (`.12s`) sums agreed to 0.4% (forces) and 1.3% (moments) at 4320 panels ([Sum frequency](#sum-frequency)).
+- **Second-order motion (`qtf_motion = 1`):** for free bodies; add realistic external damping in `Hydrostatic.in` when a first-order resonance is sharp ([Second-order motion](#second-order-motion)).
+- **Thin plates** such as heave plates: model them with [dipole panels](#dipole-panels-optional) rather than as a closed thin body; a closed plate interacts with the irregular-frequency lid.
+- **Irregular frequencies:** remove them with a lid (`IRSP = 1`) and `velocity_method = differencing`; `source` cannot be used with a lid.
+- **Long finite-depth runs:** see [Run time](#run-time) for threads, the deep-water switch and the solver.
 
 ### Mesh guidance
 

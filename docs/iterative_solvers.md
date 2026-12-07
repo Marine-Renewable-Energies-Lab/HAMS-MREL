@@ -101,7 +101,9 @@ For the irregular frequency removal variants (`*_irr*`), the iterative solver op
 | :--- | :--- | :--- |
 | < 1000 | Direct LU (ISOLV=1) | LU is fast for small systems; overhead of iterative setup not worthwhile |
 | 1000 - 3000 | Either | Performance is comparable; GMRES may be slightly faster |
-| > 3000 | GMRES (ISOLV=2) | O(N^2 * k) iterative cost significantly beats O(N^3) direct factorization |
+| > 3000 | Measure both | The O(N^2 * k) iterative cost beats the O(N^3) factorization only when the solve, not the assembly of the matrix, dominates the run (see below) |
+
+**Measured on second-order runs in finite depth.** On the OC3 spar (4710 hull panels) and the OC4 semisubmersible (5022 hull panels) in finite depth, with the QTFs, GMRES was within 1% of LU on one thread and 1.05 to 1.3 times slower on 24 threads: building the influence matrices took most of the time (83% in the finite-depth Green function on OC3, 4.7% in the LU factorisation). The surge, heave and pitch results changed by at most 0.15% of the largest value of each mode. For such runs keep `ISOLV=1`; see also [Run time](input_files.md#run-time).
 
 **Notes:**
 - The iterative solvers solve each right-hand side independently. For the radiation problem, this means 6 (or 6*NBODY for multi-body) independent solves per frequency.
