@@ -140,4 +140,6 @@ HAMS-MREL was supported by Yasel Quintero Lares from the Digital Competence Cent
 
 > Raghavan, V., Metrikine, A. V., & Lavidas, G. (2026). Mixed Wave Energy arrays, re-thinking wave array configurations: A hydrodynamics based approach. Renewable Energy, 272, 126005. [https://doi.org/10.1016/j.renene.2026.126005]
 
+> Raghavan, V., Cotten, A., & Lavidas, G. (2027). Hydrodynamic interactions in mono and mixed wave energy arrays in deep water: q-factor matrices and a neural network surrogate. Ocean Engineering, 371, 129278. [https://doi.org/10.1016/j.oceaneng.2026.129278]
+
 Publications to follow...
