@@ -19,9 +19,66 @@ contains
     testsuite = [ &
       new_unittest("fs_log_integral_polygon", test_log_integral), &
       new_unittest("fs_panel_detect", test_detect), &
-      new_unittest("fs_wave_remainder_smooth", test_remainder) &
+      new_unittest("fs_wave_remainder_smooth", test_remainder), &
+      new_unittest("fs_wave_part_source_in_z0", test_wave_part_z0) &
     ]
   end subroutine collect_fs_panels
+
+  !> WAVE_PART_PANEL for a source panel lying in z = 0 (a free-surface panel) and a field point just below it, off its
+  !> edge, as for a wall panel next to the OWC disc: against a 24 x 24-cell, 8-point Gauss reference of the same wave
+  !> part (INFGREEN3D with FLAG = 1, less the image 1/r1). Deep water, T = 2.5 s.
+  subroutine test_wave_part_z0(error)
+    use PanelMesh_mod, only : XYZ, NCN, NCON, PNSZ
+    use SingularIntgr, only : WAVE_PART_PANEL
+    use INFG3D_Open, only : INFGREEN3D
+    type(error_type), allocatable, intent(out) :: error
+    real(8), parameter :: gx(4) = [0.1834346424956498d0, 0.5255324099163290d0, 0.7966664774136267d0, 0.9602898564975363d0]
+    real(8), parameter :: gw(4) = [0.3626837833783620d0, 0.3137066387760850d0, 0.2223810344533745d0, 0.1012285362903763d0]
+    integer, parameter :: nc = 24
+    real(8) :: a(4,3), p(3,3), v, wd(1), xa, xb, wa, wb, q(3), pq(3), r1, ar
+    complex(8) :: got(4), ref, g(4), one
+    integer :: k, i, j, ia, ib
+    character(len=200) :: msg
+    v = (2d0*pi/2.5d0)**2/9.80665d0
+    a(1,:) = [2.0d0, -0.2d0, 0d0]; a(2,:) = [1.9375d0, -0.2d0, 0d0]
+    a(3,:) = [1.9375d0, 0.2d0, 0d0]; a(4,:) = [2.0d0, 0.2d0, 0d0]
+    if (allocated(XYZ)) deallocate(XYZ, NCN, NCON, PNSZ)
+    allocate(XYZ(4,3), NCN(1), NCON(1,4), PNSZ(1))
+    XYZ = a; NCN(1) = 4; NCON(1,:) = [1, 2, 3, 4]; PNSZ(1) = 0.4d0
+    ar = 0.0625d0*0.4d0
+    p(1,:) = [2.0d0, 0.0d0, -0.03125d0]       ! wall centroid next to the panel edge
+    p(2,:) = [2.0d0, 0.1d0, -0.01d0]
+    p(3,:) = [2.1d0, 0.0d0, -0.1d0]
+    wd = 0d0
+    do k = 1, 3
+      call WAVE_PART_PANEL(p(k,:), 1, v, wd, 1, -1d0, got)
+      ref = (0d0, 0d0)
+      do i = 1, nc
+       do j = 1, nc
+        do ia = -4, 4
+         if (ia == 0) cycle
+         xa = (dble(i-1) + 0.5d0*(1d0 + sign(gx(abs(ia)), dble(ia))))/nc; wa = 0.5d0*gw(abs(ia))/nc
+         do ib = -4, 4
+          if (ib == 0) cycle
+          xb = (dble(j-1) + 0.5d0*(1d0 + sign(gx(abs(ib)), dble(ib))))/nc; wb = 0.5d0*gw(abs(ib))/nc
+          q = (1d0-xa)*(1d0-xb)*a(1,:) + xa*(1d0-xb)*a(2,:) + xa*xb*a(3,:) + (1d0-xa)*xb*a(4,:)
+          call INFGREEN3D(q(1), p(k,1), q(2), p(k,2), q(3), p(k,3), v, g, 1)
+          pq = [q(1)-p(k,1), q(2)-p(k,2), q(3)+p(k,3)]; r1 = norm2(pq)
+          ref = ref + wa*wb*ar*(g(1) - 1d0/r1)
+         end do
+        end do
+       end do
+      end do
+      q = sum(a, dim=1)/4d0
+      call INFGREEN3D(q(1), p(k,1), q(2), p(k,2), q(3), p(k,3), v, g, 1)
+      pq = [q(1)-p(k,1), q(2)-p(k,2), q(3)+p(k,3)]
+      one = (g(1) - 1d0/norm2(pq))*ar
+      write(msg, '(a,i0,a,4es12.4,a,2es12.4)') "point ", k, ": integral, reference ", got(1), ref, "; one point ", one
+      print '(4x,a)', trim(msg)
+      call check(error, abs(got(1) - ref) < 2d-3*abs(ref), trim(msg))
+      if (allocated(error)) return
+    end do
+  end subroutine test_wave_part_z0
 
   !> In z = 0 the wave part of INFGREEN3D has the logarithm -2 V log R: G_w + 2 V log R tends to a finite limit as R goes
   !> to 0 (a wrong coefficient c would leave (c - 2 V) log R, which changes by 4.6 (c - 2V) from R = 1e-3 to 1e-5), for

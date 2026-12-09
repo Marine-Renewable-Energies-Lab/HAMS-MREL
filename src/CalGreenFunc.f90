@@ -33,7 +33,7 @@ MODULE CalGreenFunc
    USE INFG3D_Open
    USE FinGreen3D_Open
    USE Potentials_mod
-   USE FreeSurfacePanels, ONLY: FS_IS,FS_SOURCE
+   USE FreeSurfacePanels, ONLY: FS_IS,FS_SOURCE,FS_N,FS_WNEAR,FS_ZNEAR
    USE omp_lib
    IMPLICIT NONE
 
@@ -52,7 +52,7 @@ CONTAINS
       
       INTEGER  IEL,JEL,IS,IP,IRR,FLAG
       REAL*8   XQ,YQ,ZQ,XP,YP,ZP,SIJ,DIJ(3),DIST,XFV(3),XQV(3)
-      COMPLEX*16  GRN(4),DPOX,DPOY,DPOZ
+      COMPLEX*16  GRN(4),DPOX,DPOY,DPOZ,GINT(4)
 
       IRR=1
 
@@ -62,7 +62,7 @@ CONTAINS
       ENDIF
 
 !$OMP PARALLEL NUM_THREADS(NTHREAD)                                                                        ! This is the syntax for parallelization
-!$OMP DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,FLAG,DIST,XFV,XQV) SCHEDULE(DYNAMIC,16)
+!$OMP DO PRIVATE(IEL,JEL,IS,XQ,XP,YQ,YP,ZQ,ZP,SIJ,DIJ,GRN,GINT,FLAG,DIST,XFV,XQV) SCHEDULE(DYNAMIC,16)
 
       DO IEL=1, NELEM
 
@@ -124,6 +124,18 @@ CONTAINS
           XQV(2)=YQ
           XQV(3)=ZQ
           CALL IMAGE_TERM_EXACT(XFV,XQV,V,JEL,1,GRN,SIJ,DIJ)
+          ! With free-surface panels: for a pair near the free surface (field point on a free-surface panel, or field
+          ! point and source both within FS_ZNEAR source sizes of z = 0, closer than FS_WNEAR sizes) the real part of
+          ! the wave term, with its logarithmic singularity, is integrated over the source panel (WAVE_PART_PANEL), as
+          ! WAMIT does for pairs near the free surface. The imaginary part, smooth, stays at the source centroid in
+          ! every row: integrating it for some rows only breaks the radiation damping (see the developer docs).
+          IF (FS_N.GT.0) THEN
+           IF ((FS_IS(IEL).OR.(XFV(3).GT.-FS_ZNEAR*PNSZ(JEL).AND.ZQ.GT.-FS_ZNEAR*PNSZ(JEL))).AND.                 &
+               DIST.LE.FS_WNEAR*PNSZ(JEL).AND.ABS(V).GT.1.E-8.AND.ABS(V+1.D0).GT.1.E-8) THEN
+            CALL WAVE_PART_PANEL(XFV,JEL,V,WVN,NK,H,GINT)
+            GRN(:)=DCMPLX(DBLE(GINT(:))/DS(JEL),DIMAG(GRN(:)))      ! real part integrated, imaginary part one point
+           ENDIF
+          ENDIF
          ENDIF
 
          ENDIF

@@ -18,8 +18,8 @@
 !  ------------------------------------------------------------------------------------------------------
 !
 !  Free-surface hull panels: hull panels lying in z = 0, such as a massless disk on the internal free surface of an
-!  oscillating water column, moving in a generalized mode (the conventional-panel method of the WAMIT User Manual,
-!  Sec. 15.7). Used only when the hull mesh has such panels (N_FS > 0); without them nothing here is called.
+!  oscillating water column, moving in a generalized mode (the moonpool lid of the WAMIT User Manual v7.6,
+!  test run TEST17a). Used only when the hull mesh has such panels (N_FS > 0); without them nothing here is called.
 !
 !  For a source panel in z = 0 the Green function meets the free-surface condition in the source point, dG/dzeta = K G,
 !  and the normal derivative of 1/r + 1/r1 vanishes there for every field point, so D_ij = K S_ij. For a field point
@@ -29,7 +29,7 @@
 MODULE FreeSurfacePanels
 
    USE PanelMesh_mod, ONLY: XYZ,XYZ_P,NCN,NCON,DS,PNSZ,GEONRM_P
-   USE SingularIntgr, ONLY: SGLINTBD_TRI,SGLINTBD_QUAD,IMAGE_TERM_EXACT
+   USE SingularIntgr, ONLY: SGLINTBD_TRI,SGLINTBD_QUAD,IMAGE_TERM_EXACT,WAVE_PART_PANEL
    USE INFG3D_Open, ONLY: INFGREEN3D
 
    IMPLICIT NONE
@@ -44,11 +44,16 @@ MODULE FreeSurfacePanels
    PUBLIC :: FS_WAVE_REMAINDER
    PUBLIC :: FS_RELEASE
    PUBLIC :: FS_N
+   PUBLIC :: FS_WNEAR
+   PUBLIC :: FS_ZNEAR
 
    INTEGER:: FS_N=0                        ! number of free-surface hull panels; 0: nothing here is used
    LOGICAL,ALLOCATABLE:: FS_ISFS(:)        ! FS_ISFS(j): hull panel j lies in z = 0
    REAL*8,PARAMETER:: PI2=6.283185307179586D0
    REAL*8,PARAMETER:: NEAR_SIZES=4.D0     ! log split of the wave part for in-plane pairs closer than this many sizes
+   REAL*8,PARAMETER:: FS_WNEAR=4.D0       ! near-surface pairs: real part of the wave term integrated over the
+                                          ! source panel (WAVE_PART_PANEL) closer than this many source panel sizes
+   REAL*8,PARAMETER:: FS_ZNEAR=1.D0       ! hull-hull pairs: both points within this many source sizes of z = 0
 
 CONTAINS
 
@@ -144,8 +149,8 @@ CONTAINS
       REAL*8,INTENT(IN):: XF(3),V
       REAL*8,INTENT(OUT):: SIJ,DIJ(3)
       COMPLEX*16,INTENT(OUT):: GRN(4)
-      REAL*8:: XQ(3),DIST,R,A(4,3),NJ(3),RK
-      COMPLEX*16:: S,W
+      REAL*8:: XQ(3),DIST,R,A(4,3),NJ(3),RK,WD(1)
+      COMPLEX*16:: S,W,GW(4)
       INTEGER:: K
       LOGICAL:: INPLANE
 
@@ -166,6 +171,13 @@ CONTAINS
        ENDIF
        CALL INFGREEN3D(XQ(1),XF(1),XQ(2),XF(2),XQ(3),XF(3),V,GRN,FLAG)
        IF (FLAG.EQ.1) CALL IMAGE_TERM_EXACT(XF,XQ,V,JEL,1,GRN,SIJ,DIJ)
+       IF (FLAG.EQ.1.AND.DIST.LE.FS_WNEAR*PNSZ(JEL).AND.ABS(V).GT.1.E-8.AND.ABS(V+1.D0).GT.1.E-8) THEN
+        ! a hull field point next to the free-surface source panel: the real part of the wave term integrated over
+        ! the panel, the imaginary part kept at the centroid (as in CALGREEN)
+        WD(1)=0.D0
+        CALL WAVE_PART_PANEL(XF,JEL,V,WD,1,-1.D0,GW)
+        GRN(1)=DCMPLX(DBLE(GW(1))/DS(JEL),DIMAG(GRN(1)))       ! real part integrated, imaginary part one point
+       ENDIF
        IF (FLAG.EQ.1) THEN
         S=SIJ+GRN(1)*DS(JEL)
        ELSE

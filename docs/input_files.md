@@ -231,7 +231,7 @@ At a free edge μ goes to zero like the square root of the distance to the edge 
 
 ### Free-surface panels (optional, single body)
 
-Hull panels may lie in the free surface z = 0, as a massless disk on the internal free surface of an oscillating water column (OWC), moving in a [generalized mode](#gen_mod-optional) of its own. This is the conventional-panel method of the WAMIT User Manual (Sec. 15.7) for such a "lid". A hull panel is a free-surface panel when all its nodes have z = 0 and its normal points up (+z), out of the fluid below it. A panel in z = 0 with its normal down, such as the top of a closed body, still stops the run, as any hull panel with its centroid on z = 0.
+Hull panels may lie in the free surface z = 0, as a massless disk on the internal free surface of an oscillating water column (OWC), moving in a [generalized mode](#gen_mod-optional) of its own. This is the moonpool lid of the WAMIT User Manual (v7.6, test run TEST17a), with conventional panels. A hull panel is a free-surface panel when all its nodes have z = 0 and its normal points up (+z), out of the fluid below it. A panel in z = 0 with its normal down, such as the top of a closed body, still stops the run, as any hull panel with its centroid on z = 0.
 
 For an OWC: the hull panels are the wetted surface of the structure; the free-surface panels cover the water surface inside the column; `gen_mod_1_3.txt` gives 0 on the hull panels and 1 on the free-surface panels (the disk heaving alone); `Hydrostatic.in` gives the disk mode no mass and the restoring ρ g S of its water surface S. The `A33` written is then the total mass of the water column in that mode (column plus added mass).
 
