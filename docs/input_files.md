@@ -237,6 +237,17 @@ For an OWC: the hull panels are the wetted surface of the structure; the free-su
 
 The run stops at input unless the water is deep (`Waterdepth` < 0), there is one body, no symmetry, `ISOLV = 1`, `If_remove_irr_freq = 0`, no dipole panels, `0_inf_frequency_limits = 0`, no field points and no active `SecondOrder.in`. See the [developer documentation](developer_documentation.md#free-surface-panels) for the method.
 
+[Example 10](../examples/example10_single_body_owc_lid) is an OWC of inner radius 2 m, outer radius 3 m and draft 10 m, with a disk of 1024 free-surface panels.
+
+**Mesh near the free surface.** The radiation damping of the disk is a small difference of large disk and wall terms, so it needs finer panels near z = 0 than the added mass does. For the OWC of Example 10, a convergence study over 32, 64 and 96 sectors, and wall rows and disk rings of 0.25, 0.125 and 0.0625 m in the top 2 m (twice that below), gave:
+
+- **Added mass** (the total mass of the column) is within 1.7 % of the finest mesh for every mesh with rows of 0.125 m or finer.
+- **Damping** needs at least 64 sectors and rows of 0.125 m or finer. With 32 sectors it turns slightly negative above about 2 rad/s (down to −8 N s/m, against a peak of about 800 N s/m). With rows of 0.25 m it is 30 to 96 N s/m too high above 2 rad/s, where it should be close to zero.
+- **Converged mesh.** 64 sectors with rows of 0.0625 m (15,360 panels) is within 2.1 N s/m of the finest mesh (96 sectors, 0.0625 m, 23,040 panels) above 0.9 rad/s, and within 0.2 % in added mass. Example 10 (64 sectors, 0.125 m, 7,680 panels) is within 6.2 N s/m and 1.0 %.
+- **Check.** For an axisymmetric body in deep water, the damping of the disk mode must equal the Haskind damping ω³|X|²/(2ρg³), with X the exciting force of the same mode per unit wave amplitude. A gap between the two shows that the panels near the surface are too coarse.
+
+As a rule, use at least 64 sectors and keep the disk rings and the top wall rows no larger than 1/16 of the column radius.
+
 ## CSMesh.pnl (only with `cs_shape = file`)
 
 With the control-surface mean drift and `cs_shape = file`, the control surface C of body `b` is read from `CSMesh_{b}.pnl` in the input directory. There is one file per body, numbered `1 … numberofbodies` without leading zeros, also for a single body (`CSMesh_1.pnl`). If a file is missing, the run stops with `cs_shape = file needs CSMesh_<b>.pnl in the input directory.`

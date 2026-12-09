@@ -97,6 +97,7 @@ The folder [examples](examples) holds input files for typical cases:
 - `example7_single_body_qtf`: difference- and sum-frequency QTFs of a floating cylinder, with the second-order motion and the field at points.
 - `example8_multi_bodies_second_order`: mean drift and difference-frequency QTF of two floating cylinders.
 - `example9_single_body_dipole_heave_plate`: a column with a heave plate of dipole panels, and a lid.
+- `example10_single_body_owc_lid`: an oscillating water column whose inner water surface is a massless disk of free-surface panels in a generalized mode.
 
 ## Developer Documentation
 
