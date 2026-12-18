@@ -15,7 +15,8 @@ grid: field points on z = 0 around the bodies (holes and two rings per body, fie
 hydrostatics: Hydrostatic[_b].in of every body as a freely floating uniform solid filling the submerged volume
     (hams_mesh.hydrostatics: mass rho V, centre of gravity at the centre of buoyancy, restoring from the panels, no
     external damping or restoring).
-convert: time series for ParaView in DIR: surface_####.vtp (z and point array eta = the free-surface elevation),
+convert: time series for ParaView in DIR: surface_####.vtp (z and point array eta = the free-surface elevation,
+    and eta_bodies = eta minus the incident wave: the waves scattered and radiated by the bodies),
     hulls_####.vtp and topsides_####.vtp (all bodies, moved as rigid bodies; point array body), the collections
     surface.pvd, hulls.pvd, topsides.pvd, amplitudes.npz and README.txt. The surface is the linear superposition over the
     run's frequencies of a Gaussian group (centre omega0, width sigma, peak a0 at the distance x0 along the heading at
@@ -195,11 +196,13 @@ def cmd_convert(args):
     hull_nodes, hull_polys, hull_body = merged(run.hulls)
     top_nodes, top_polys, top_body = merged(tops)
     field_data = {"label": LABEL_INCIDENT} if incident_only else None
+    inc_hat = wg.incident(pts, run.omega, run.headings[ih], run.depth)     # for eta_bodies = eta - incident
     entries = {"surface": [], "hulls": [], "topsides": []}
     for k, t in enumerate(times):
         eta = wg.synthesise(amps, hat, run.omega, t)
+        bodies = eta - wg.synthesise(amps, inc_hat, run.omega, t)
         ve.write_vtp(os.path.join(args.out, "surface_%04d.vtp" % k), np.column_stack([pts[:, :2], eta]), tri_list,
-                     {"eta": eta}, field_data)
+                     {"eta": eta, "eta_bodies": bodies}, field_data)
         motion = [wg.synthesise(amps, xi[:, b, :], run.omega, t) for b in range(run.nbody)]
         moved = [wg.rigid_move(n, run.centres[b], motion[b]) for b, n in enumerate(hull_nodes)]
         ve.write_vtp(os.path.join(args.out, "hulls_%04d.vtp" % k), np.vstack(moved), hull_polys, {"body": hull_body})

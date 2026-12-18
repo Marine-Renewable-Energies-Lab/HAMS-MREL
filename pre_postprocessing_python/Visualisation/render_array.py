@@ -6,7 +6,8 @@ Usage (with ParaView's Python):
                                            [--camera X Y Z --focus X Y Z] [--zoom F] [--frames FIRST LAST]
 
 The sea surface is coloured by the elevation eta on a diverging map symmetric about 0 (default range +-1.5 times the
-group peak amplitude, read from README.txt), the hulls are grey and the topsides (drawn above the waterline for the look
+group peak amplitude, read from README.txt), or with --field eta_bodies by the waves of the bodies alone (eta minus
+the incident wave; default range +-0.3 times the peak amplitude); the surface shape is the total elevation either way; the hulls are grey and the topsides (drawn above the waterline for the look
 only) light grey. The default camera is framed on the bodies, from above and behind the incoming group (--zoom moves it closer
 or further); --frames renders a few frames only, to try a view. Frames are saved as frame.####.png; when ffmpeg is on the PATH they are joined into movie.mp4 (H.264,
 yuv420p), otherwise the ffmpeg command is printed.
@@ -37,6 +38,8 @@ def main(argv=None):
     p.add_argument("--height", type=int, default=1080)
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--range", type=float)
+    p.add_argument("--field", choices=("eta", "eta_bodies"), default="eta",
+                   help="colour by the total elevation, or by the waves of the bodies alone (eta minus the incident wave)")
     p.add_argument("--camera", type=float, nargs=3)
     p.add_argument("--focus", type=float, nargs=3)
     p.add_argument("--zoom", type=float, default=1.15, help="camera distance factor (below 1 is closer)")
@@ -48,7 +51,7 @@ def main(argv=None):
     out = os.path.abspath(args.out or src)
     if not os.path.isdir(out):
         os.makedirs(out)
-    rng = args.range or 1.5 * peak_amplitude(src)
+    rng = args.range or (1.5 if args.field == "eta" else 0.3) * peak_amplitude(src)
 
     view = pv.CreateView("RenderView")
     view.ViewSize = [args.width, args.height]
@@ -63,15 +66,15 @@ def main(argv=None):
     tops = pv.PVDReader(FileName=os.path.join(src, "topsides.pvd"))
 
     sd = pv.Show(surface, view)
-    pv.ColorBy(sd, ("POINTS", "eta"))
-    lut = pv.GetColorTransferFunction("eta")
+    pv.ColorBy(sd, ("POINTS", args.field))
+    lut = pv.GetColorTransferFunction(args.field)
     lut.ApplyPreset("Cool to Warm", True)
     lut.RescaleTransferFunction(-rng, rng)
     lut.AutomaticRescaleRangeMode = "Never"
     sd.Specular = 0.3
     sd.Interpolation = "Gouraud"
     bar = pv.GetScalarBar(lut, view)
-    bar.Title = "free-surface elevation (m)"
+    bar.Title = "free-surface elevation (m)" if args.field == "eta" else "waves of the buoys: elevation minus incident (m)"
     bar.ComponentTitle = ""
     bar.TitleColor = bar.LabelColor = [0.1, 0.1, 0.15]
     sd.SetScalarBarVisibility(view, True)

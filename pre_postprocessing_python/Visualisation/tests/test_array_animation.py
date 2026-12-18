@@ -83,6 +83,22 @@ def test_surface_reaches_waterline(tmp_path):
     assert np.allclose(d["eta_hat"][:, i], d["eta_hat"][:, j])
 
 
+def test_surface_has_bodies_waves(tmp_path):
+    pts = [(-100.0 + 10 * i, -60.0 + 7 * j, 0.0) for i in range(30) for j in range(20)]
+    rc, run_dir, out, true = convert(tmp_path, 3, points=pts)
+    vtk = pytest.importorskip("vtk")
+    r = vtk.vtkXMLPolyDataReader()
+    r.SetFileName(os.path.join(out, "surface_0002.vtp"))
+    r.Update()
+    pd = r.GetOutput().GetPointData()
+    eta = np.array([pd.GetArray("eta").GetValue(i) for i in range(10)])
+    bodies = np.array([pd.GetArray("eta_bodies").GetValue(i) for i in range(10)])
+    d = np.load(os.path.join(out, "amplitudes.npz"))
+    run = hr.read_run(run_dir)
+    inc = wg.incident(d["points"][:10], d["omega"], 30.0, run.depth)
+    assert np.allclose(eta - bodies, wg.synthesise(d["amps"], inc, d["omega"], 0.4), atol=1e-6)
+
+
 def test_heading_not_in_run(tmp_path):
     run_dir = str(tmp_path / "run")
     synthetic.write_run(run_dir, nbody=2, omega=W)
