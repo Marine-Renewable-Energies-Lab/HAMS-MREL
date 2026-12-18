@@ -108,7 +108,11 @@ def main(argv=None):
                      FrameRate=args.fps)
     cmd = ["ffmpeg", "-y", "-framerate", str(args.fps), "-i", os.path.join(out, "frame.%04d.png"), "-c:v", "libx264",
            "-pix_fmt", "yuv420p", "-crf", "18", os.path.join(out, "movie.mp4")]
-    if shutil.which("ffmpeg"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from get_tools import find_tool
+    ffmpeg = find_tool("ffmpeg")
+    if ffmpeg:
+        cmd[0] = ffmpeg
         subprocess.check_call(cmd)
         print("movie:", os.path.join(out, "movie.mp4"))
     else:

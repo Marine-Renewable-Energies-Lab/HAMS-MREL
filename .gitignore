@@ -369,3 +369,6 @@ docs/superpowers/
 # Values digitised from published figures, kept out of the repository
 linton_evans_digitised.csv
 roland2026_fig5_fig7.csv
+
+# ParaView and ffmpeg downloaded by pre_postprocessing_python/Visualisation/get_tools.py
+pre_postprocessing_python/Visualisation/tools/

@@ -41,6 +41,7 @@ Visualisation/
 ├── field_grid.py
 ├── vtk_export.py
 ├── render_array.py
+├── get_tools.py
 └── tests/
 ```
 
@@ -326,13 +327,14 @@ python -I qtf_field_plots.py check
 
 ## Animations in ParaView
 
-**`Visualisation/array_animation.py`** turns a first-order run, of one body or several, into a time series for [ParaView](https://www.paraview.org): a wave group passes the bodies, which move as computed, with the scattered and radiated waves on the free surface. **`Visualisation/render_array.py`** renders the series to PNG frames and an MP4 movie. The tools need `numpy`, `scipy` and `matplotlib`; the renderer needs ParaView's `pvpython`, and `ffmpeg` for the MP4. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for them.
+**`Visualisation/array_animation.py`** turns a first-order run, of one body or several, into a time series for [ParaView](https://www.paraview.org): a wave group passes the bodies, which move as computed, with the scattered and radiated waves on the free surface. **`Visualisation/render_array.py`** renders the series to PNG frames and an MP4 movie. The tools need `numpy`, `scipy` and `matplotlib`; the renderer needs ParaView's `pvpython`, and `ffmpeg` for the MP4. `python -I get_tools.py` downloads both into the git-ignored folder `Visualisation/tools` and checks them against the checksums their sites publish: ParaView 5.13.3 from paraview.org (Windows and Linux) and, on Windows, the ffmpeg 9.1 essentials build from gyan.dev, the Windows build that ffmpeg.org links to (GPL). On Linux, install ffmpeg from the system packages; on macOS, install both from their sites. `render_array.py` looks in `Visualisation/tools` first, then on the PATH. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for them.
 
 ```
 python -I array_animation.py grid <run> --x X0 X1 --y Y0 Y1 --spacing S [--omega W0 W1 DW] [--write]
 python -I array_animation.py hydrostatics <run>
 python -I array_animation.py convert <run> --out DIR --heading DEG [--omega0 1.0 --sigma 0.1 --a0 1.0 --x0 X --duration 60 --fps 30]
 python -I array_animation.py check <run> --out DIR [--isol2 <run with Wave_diffrac_solution 2>] [--ring CX CY R [--ring-dr DR]]
+python -I get_tools.py [--only paraview|ffmpeg]
 pvpython render_array.py DIR
 ```
 
@@ -350,5 +352,5 @@ pvpython render_array.py DIR
   - B: the energy radiated through a ring of field points (centre CX, CY, radius R) against the damping, $\frac{1}{2}\omega^2 B_{jj} = \frac{1}{2}\rho g c_g \oint |\eta_{R,j}|^2 R\, d\theta$, for surge and heave of each body at the frequencies with kR > 10; with `--ring-dr`, also that the radiated wave travels outward;
   - C: at the lowest frequency, when kR is below 0.05 for every body, the heave equals the incident elevation at the body.
   - `check --synthetic --out DIR` runs a round trip of the conventions on made-up files.
-- `render_array.py` colours the surface by η on a diverging map (±1.5 a0 by default), draws the hulls grey and saves `frame.####.png` at 1920 × 1080. It joins them into `movie.mp4` with `ffmpeg` when that is on the PATH; otherwise it prints the command.
+- `render_array.py` colours the surface by η on a diverging map (±1.5 a0 by default), draws the hulls grey and saves `frame.####.png` at 1920 × 1080. It joins them into `movie.mp4` with `ffmpeg` when it finds it (in `Visualisation/tools` or on the PATH); otherwise it prints the command.
 - Tests: `python -m pytest pre_postprocessing_python/Visualisation`.
