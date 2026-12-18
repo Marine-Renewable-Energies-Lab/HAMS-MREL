@@ -3,12 +3,12 @@ Render the ParaView time series written by `array_animation.py convert` to PNG f
 
 Usage (with ParaView's Python):
     pvpython render_array.py <convert_dir> [--out DIR] [--width 1920 --height 1080 --fps 30] [--range R]
-                                           [--camera X Y Z --focus X Y Z]
+                                           [--camera X Y Z --focus X Y Z] [--zoom F] [--frames FIRST LAST]
 
 The sea surface is coloured by the elevation eta on a diverging map symmetric about 0 (default range +-1.5 times the
 group peak amplitude, read from README.txt), the hulls are grey and the topsides (drawn above the waterline for the look
-only) light grey. The default camera looks along the wave heading from above and behind the incoming group, framing all
-the field points. Frames are saved as frame.####.png; when ffmpeg is on the PATH they are joined into movie.mp4 (H.264,
+only) light grey. The default camera is framed on the bodies, from above and behind the incoming group (--zoom moves it closer
+or further); --frames renders a few frames only, to try a view. Frames are saved as frame.####.png; when ffmpeg is on the PATH they are joined into movie.mp4 (H.264,
 yuv420p), otherwise the ffmpeg command is printed.
 """
 
@@ -39,6 +39,8 @@ def main(argv=None):
     p.add_argument("--range", type=float)
     p.add_argument("--camera", type=float, nargs=3)
     p.add_argument("--focus", type=float, nargs=3)
+    p.add_argument("--zoom", type=float, default=1.15, help="camera distance factor (below 1 is closer)")
+    p.add_argument("--frames", type=int, nargs=2, metavar=("FIRST", "LAST"), help="render only these frames")
     args = p.parse_args(argv)
     from paraview import simple as pv
 
@@ -93,19 +95,23 @@ def main(argv=None):
     tm.Color = [0.1, 0.1, 0.15]
     tm.WindowLocation = "Upper Right Corner"
 
-    pv.UpdatePipeline(time=0.0, proxy=surface)
-    b = surface.GetDataInformation().GetBounds()
+    # default camera: framed on the bodies (not the whole surface), from behind the incoming waves, to one side
+    pv.UpdatePipeline(time=0.0, proxy=hulls)
+    b = hulls.GetDataInformation().GetBounds()
     cx, cy = 0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])
-    span = max(b[1] - b[0], b[3] - b[2])
+    span = max(b[1] - b[0], b[3] - b[2], 50.0) * args.zoom
     view.CameraFocalPoint = args.focus or [cx, cy, 0.0]
-    view.CameraPosition = args.camera or [cx - 0.55 * span, cy - 0.75 * span, 0.45 * span]
+    view.CameraPosition = args.camera or [cx - 0.55 * span, cy - 0.85 * span, 0.40 * span]
     view.CameraViewUp = [0.0, 0.0, 1.0]
     view.CameraViewAngle = 30
 
     scene = pv.GetAnimationScene()
     scene.UpdateAnimationUsingDataTimeSteps()
+    extra = {"FrameWindow": list(args.frames)} if args.frames else {}
     pv.SaveAnimation(os.path.join(out, "frame.png"), view, ImageResolution=[args.width, args.height],
-                     FrameRate=args.fps)
+                     FrameRate=args.fps, **extra)
+    if args.frames:
+        return 0
     cmd = ["ffmpeg", "-y", "-framerate", str(args.fps), "-i", os.path.join(out, "frame.%04d.png"), "-c:v", "libx264",
            "-pix_fmt", "yuv420p", "-crf", "18", os.path.join(out, "movie.mp4")]
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
