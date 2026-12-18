@@ -1,0 +1,92 @@
+"""Tests of the command line array_animation.py on synthetic runs: convert (one body and several), a heading not in the
+run, a run without field points, the freely floating hydrostatics, and the synthetic check."""
+
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+import numpy as np
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import array_animation as aa  # noqa: E402
+import hams_run as hr  # noqa: E402
+import synthetic  # noqa: E402
+import wave_group as wg  # noqa: E402
+
+W = (0.9, 0.95, 1.0, 1.05, 1.1)
+
+
+def convert(tmp_path, nbody, points=None):
+    run_dir = str(tmp_path / "run")
+    kw = {} if points is None else {"points": points}
+    true = synthetic.write_run(run_dir, nbody=nbody, omega=W, headings=(0.0, 30.0), **kw)
+    out = str(tmp_path / "out")
+    rc = aa.main(["convert", run_dir, "--out", out, "--heading", "30", "--duration", "2", "--fps", "5",
+                  "--omega0", "1.0", "--sigma", "0.05", "--x0", "-100"])
+    return rc, run_dir, out, true
+
+
+@pytest.mark.parametrize("nbody", [1, 3])
+def test_convert_synthetic(tmp_path, nbody):
+    pts = [(-100.0 + 10 * i, -60.0 + 7 * j, 0.0) for i in range(30) for j in range(20)]
+    rc, run_dir, out, true = convert(tmp_path, nbody, points=pts)
+    assert rc == 0
+    files = os.listdir(out)
+    assert sum(f.startswith("surface_") for f in files) == 10
+    assert sum(f.startswith("hulls_") for f in files) == 10 and sum(f.startswith("topsides_") for f in files) == 10
+    root = ET.parse(os.path.join(out, "surface.pvd")).getroot()
+    assert len(root.find("Collection").findall("DataSet")) == 10
+    d = np.load(os.path.join(out, "amplitudes.npz"))
+    # the surface at one point and one time is the synthesis of the inputs: total = diffraction + sum xi * radiation
+    ih = 1
+    hat = true["eta_d"][:, ih, :] + np.einsum("nbj,nbjp->np", true["xi"][:, ih], true["eta_r"])
+    assert np.allclose(d["eta_hat"], hat, rtol=2e-5, atol=2e-5 * np.abs(hat).max())
+    t = 0.4
+    eta = wg.synthesise(d["amps"], d["eta_hat"], d["omega"], t)
+    assert np.allclose(eta, aa.surface_at(d, t))
+
+
+def test_heading_not_in_run(tmp_path):
+    run_dir = str(tmp_path / "run")
+    synthetic.write_run(run_dir, nbody=2, omega=W)
+    with pytest.raises(SystemExit) as e:
+        aa.main(["convert", run_dir, "--out", str(tmp_path / "o"), "--heading", "45", "--duration", "1", "--fps", "2"])
+    assert "0" in str(e.value) and "30" in str(e.value)
+
+
+def test_no_field_points_incident_only(tmp_path):
+    rc, run_dir, out, true = convert(tmp_path, 2, points=[])
+    assert rc == 0
+    txt = open(os.path.join(out, "surface_0000.vtp")).read()
+    codes = [ord(c) for c in "incident wave only"]
+    assert " ".join(str(c) for c in codes) in txt
+    assert "incident wave only" in open(os.path.join(out, "README.txt")).read()
+
+
+def test_hydrostatics_cylinder(tmp_path):
+    import shutil
+    run_dir = str(tmp_path / "ex2")
+    shutil.copytree(synthetic.EXAMPLE2, run_dir)
+    assert aa.main(["hydrostatics", run_dir]) == 0
+    import hams_mesh
+    cog, blocks = hams_mesh.read_hydrostatic(os.path.join(run_dir, "Input", "Hydrostatic_3.in"))
+    run = hr.read_run(run_dir)
+    nodes = run.hulls[2][0]
+    # the example-2 bodies are bowl-shaped buoys (surfaces of revolution): the volume of revolution of the profile
+    rr = np.hypot(nodes[:, 0] - 108.0, nodes[:, 1])
+    zs = np.unique(np.round(nodes[:, 2], 3))
+    prof = np.array([rr[np.round(nodes[:, 2], 3) == z].max() for z in zs])
+    vol = np.trapz(np.pi * prof ** 2, zs)
+    zb = np.trapz(np.pi * prof ** 2 * zs, zs) / vol
+    mass, c33 = blocks[0][0, 0], blocks[3][2, 2]
+    assert abs(mass - 1000.0 * vol) < 0.03 * mass
+    assert abs(c33 - 1000.0 * 9.80665 * np.pi * prof[-1] ** 2) < 0.02 * c33
+    assert np.isclose(cog[0], 108.0, atol=1e-3) and abs(cog[2] - zb) < 0.05 * abs(zb)
+    assert blocks[3][3, 3] > 0 and blocks[3][4, 4] > 0       # freely floating and stable in roll and pitch
+
+
+def test_check_synthetic(tmp_path):
+    assert aa.main(["check", "--synthetic", "--out", str(tmp_path / "c")]) == 0

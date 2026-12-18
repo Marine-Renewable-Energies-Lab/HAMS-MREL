@@ -3,6 +3,9 @@ ParaView files for animations: ASCII XML PolyData (.vtp) and time collections (.
 with holes at the bodies, and a drawn topside above the waterline (graphics only: the meshes are the wetted surface).
 """
 
+import base64
+import struct
+
 import numpy as np
 from scipy.spatial import Delaunay
 
@@ -11,32 +14,43 @@ def _arr(values, fmt):
     return " ".join(fmt % v for v in np.ravel(values))
 
 
-def write_vtp(path, points, polys, point_data=None, field_data=None):
+def _data(name_attr, vtype, values, binary, ncomp=None):
+    """One DataArray, ASCII or base64 binary (a UInt32 byte count, then the little-endian values)."""
+    comp = ' NumberOfComponents="%d"' % ncomp if ncomp else ""
+    dt = {"Float64": "<f8", "Int64": "<i8", "UInt8": "u1"}[vtype]
+    if binary:
+        raw = np.ascontiguousarray(np.ravel(values), dtype=dt).tobytes()
+        text = base64.b64encode(struct.pack("<I", len(raw)) + raw).decode("ascii")
+        return '<DataArray type="%s"%s%s format="binary">%s</DataArray>' % (vtype, name_attr, comp, text)
+    fmt = "%.7g" if vtype == "Float64" else "%d"
+    return '<DataArray type="%s"%s%s format="ascii">%s</DataArray>' % (vtype, name_attr, comp, _arr(values, fmt))
+
+
+def write_vtp(path, points, polys, point_data=None, field_data=None, binary=True):
     """PolyData with the points (n, 3), the polygons (lists of point indices), point arrays (name -> (n,) floats) and
-    field strings (name -> text, stored as a character array, e.g. a label)."""
+    field strings (name -> text, stored as a UInt8 character array, e.g. a label). binary: base64 data (smaller files,
+    read by ParaView and VTK as any XML PolyData); False writes ASCII."""
     points = np.asarray(points, dtype=float)
-    conn = [j for p in polys for j in p]
-    offs = np.cumsum([len(p) for p in polys])
-    out = ['<?xml version="1.0"?>', '<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian">', "<PolyData>"]
+    conn = np.array([j for p in polys for j in p], dtype=np.int64)
+    offs = np.cumsum([len(p) for p in polys]).astype(np.int64)
+    out = ['<?xml version="1.0"?>',
+           '<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian" header_type="UInt32">', "<PolyData>"]
     if field_data:
         out.append("<FieldData>")
         for k, v in field_data.items():
-            codes = [ord(c) for c in v]
-            out.append('<DataArray type="UInt8" Name="%s" NumberOfTuples="%d" format="ascii">%s</DataArray>'
-                       % (k, len(codes), " ".join(str(c) for c in codes)))
+            codes = np.array([ord(c) for c in v], dtype=np.uint8)
+            out.append(_data(' Name="%s" NumberOfTuples="%d"' % (k, len(codes)), "UInt8", codes, False))
         out.append("</FieldData>")
     out.append('<Piece NumberOfPoints="%d" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="%d">'
                % (len(points), len(polys)))
     if point_data:
         out.append('<PointData Scalars="%s">' % list(point_data)[0])
         for k, v in point_data.items():
-            out.append('<DataArray type="Float64" Name="%s" format="ascii">%s</DataArray>' % (k, _arr(v, "%.7g")))
+            out.append(_data(' Name="%s"' % k, "Float64", v, binary))
         out.append("</PointData>")
-    out.append('<Points><DataArray type="Float64" NumberOfComponents="3" format="ascii">%s</DataArray></Points>'
-               % _arr(points, "%.7g"))
-    out.append('<Polys><DataArray type="Int64" Name="connectivity" format="ascii">%s</DataArray>'
-               '<DataArray type="Int64" Name="offsets" format="ascii">%s</DataArray></Polys>'
-               % (" ".join(str(j) for j in conn), " ".join(str(o) for o in offs)))
+    out.append("<Points>" + _data("", "Float64", points, binary, 3) + "</Points>")
+    out.append("<Polys>" + _data(' Name="connectivity"', "Int64", conn, binary)
+               + _data(' Name="offsets"', "Int64", offs, binary) + "</Polys>")
     out += ["</Piece>", "</PolyData>", "</VTKFile>"]
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")

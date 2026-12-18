@@ -17,12 +17,13 @@ import synthetic  # noqa: E402
 import vtk_export as ve  # noqa: E402
 
 
-def test_vtp_reads_back_with_vtk(tmp_path):
+@pytest.mark.parametrize("binary", [True, False])
+def test_vtp_reads_back_with_vtk(tmp_path, binary):
     vtk = pytest.importorskip("vtk")
     pts = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0.5]], dtype=float)
     polys = [[0, 1, 2], [0, 2, 3]]
     path = str(tmp_path / "a.vtp")
-    ve.write_vtp(path, pts, polys, {"eta": np.array([0.0, 1.0, 2.0, 3.0])}, field_data={"label": "incident wave only"})
+    ve.write_vtp(path, pts, polys, {"eta": np.array([0.0, 1.0, 2.0, 3.0])}, field_data={"label": "incident wave only"}, binary=binary)
     r = vtk.vtkXMLPolyDataReader()
     r.SetFileName(path)
     r.Update()
@@ -31,6 +32,8 @@ def test_vtp_reads_back_with_vtk(tmp_path):
     arr = out.GetPointData().GetArray("eta")
     assert arr.GetValue(3) == 3.0
     assert np.isclose(out.GetPoint(3)[2], 0.5)
+    lab = out.GetFieldData().GetAbstractArray("label")
+    assert "".join(chr(int(lab.GetTuple1(i))) for i in range(lab.GetNumberOfTuples())) == "incident wave only"
 
 
 def test_pvd_xml(tmp_path):
