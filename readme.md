@@ -98,6 +98,7 @@ The folder [examples](examples) holds input files for typical cases:
 - `example8_multi_bodies_second_order`: mean drift and difference-frequency QTF of two floating cylinders.
 - `example9_single_body_dipole_heave_plate`: a column with a heave plate of dipole panels, and a lid.
 - `example10_single_body_owc_lid`: an oscillating water column whose inner water surface is a massless disk of free-surface panels in a generalized mode.
+- `example11_multi_bodies_wave_group_animation`: the ten buoys of example 2 as freely floating bodies, with a field-point grid and 41 frequencies for an animation of a wave group in ParaView (inputs only; see [Python scripts](docs/python_scripts.md#animations-in-paraview)).
 
 ## Developer Documentation
 
