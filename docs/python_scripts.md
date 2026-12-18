@@ -327,30 +327,81 @@ python -I qtf_field_plots.py check
 
 ## Animations in ParaView
 
-**`Visualisation/array_animation.py`** turns a first-order run, of one body or several, into a time series for [ParaView](https://www.paraview.org): a wave group passes the bodies, which move as computed, with the scattered and radiated waves on the free surface. **`Visualisation/render_array.py`** renders the series to PNG frames and an MP4 movie. The tools need `numpy`, `scipy` and `matplotlib`; the renderer needs ParaView's `pvpython`, and `ffmpeg` for the MP4. `python -I get_tools.py` downloads both into the git-ignored folder `Visualisation/tools` and checks them against the checksums their sites publish: ParaView 5.13.3 from paraview.org (Windows and Linux) and, on Windows, the ffmpeg 9.1 essentials build from gyan.dev, the Windows build that ffmpeg.org links to (GPL). On Linux, install ffmpeg from the system packages; on macOS, install both from their sites. `render_array.py` looks in `Visualisation/tools` first, then on the PATH. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for them.
+The scripts in `Visualisation/` make a movie of a first-order run, of one body or several: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this.
 
-```
-python -I array_animation.py grid <run> --x X0 X1 --y Y0 Y1 --spacing S [--omega W0 W1 DW] [--write]
-python -I array_animation.py hydrostatics <run>
-python -I array_animation.py convert <run> --out DIR --heading DEG [--omega0 1.0 --sigma 0.1 --a0 1.0 --x0 X --duration 60 --fps 30]
-python -I array_animation.py check <run> --out DIR [--isol2 <run with Wave_diffrac_solution 2>] [--ring CX CY R [--ring-dr DR]]
-python -I get_tools.py [--only paraview|ffmpeg]
-pvpython render_array.py DIR
-```
+The scripts need `numpy`, `scipy` and `matplotlib`. Rendering needs ParaView's `pvpython`, and `ffmpeg` for the MP4; `get_tools.py` downloads both (step 6).
 
-`<run>` is a folder with `Input/` and `Output/Wamit_format/`.
+### Step by step
 
-- `grid` makes field points on z = 0: a rectangle at the spacing, a hole at each body and three rings of points around it, at 0.5, 1.5 and 3 median panel sizes outside the waterline, with the points about one panel size apart. With `--write` it replaces the field points and the frequency list in `Input/ControlFile.in`, in its frequency type; without, it prints the two blocks.
-- `hydrostatics` writes `Hydrostatic[_i].in` of each body as a freely floating uniform solid that fills the submerged volume: mass ρV, centre of gravity at the centre of buoyancy, restoring from the panels, no external damping or restoring (`hydrostatics` of `hams_mesh.py`).
-- `convert` writes `surface_####.vtp`, `hulls_####.vtp` and `topsides_####.vtp` with the collections `surface.pvd`, `hulls.pvd` and `topsides.pvd`, plus `amplitudes.npz` and `README.txt`. The waves are a Gaussian group over the run's frequencies, with centre `omega0`, width `sigma` and peak amplitude `a0` at the distance `x0` along the heading at t = 0. By default `x0` is three envelope widths upstream of the bodies. The surface is $\eta = \mathrm{Re}\sum_n a_n [\eta_D + \sum_b \sum_j \xi_{bj}\eta_{R,bj}] e^{-i\omega_n t}$, with $\eta_D$ the diffraction elevation, $\xi$ the motions of `Motion.4` and $\eta_R$ the radiated elevation per unit motion. With `Wave_diffrac_solution 2` the incident wave is added. With one frequency the wave is regular. The hulls move as rigid bodies about `Reference_body_center`. Everything is true scale and linear. The frequency step must be fine enough that the sum does not repeat within the movie (repeat time 2π/Δω); `convert` stops otherwise.
-- The topsides, drawn above z = 0, are for the look only: the meshes are the wetted surface. To close the gap between the innermost ring and the hull, the waterline nodes join the surface with the value of the nearest field point; this too is for the look only.
+Run the commands from `pre_postprocessing_python/Visualisation`. `<run>` is a run folder with `Input/` and, after the run, `Output/Wamit_format/`.
+
+1. **Set up the run.** Start from the `ControlFile.in` and meshes of your case (one body or several, any depth, any frequency type). For a movie, set one heading (or the few you want), `Wave_diffrac_solution 1` and, for several bodies, `separate_wamit_diffraction_and_radiation_files 1` (smaller files to read).
+2. **Choose the waves and the grid** (see [Choosing the waves](#choosing-the-waves) below), then write them into `ControlFile.in`:
+   ```
+   python -I array_animation.py grid <run> --x X0 X1 --y Y0 Y1 --spacing S --omega W0 W1 DW --write
+   ```
+   This replaces the frequency list and the field points. The field points cover the rectangle at the spacing, with a hole at each body and three rings of points around it, at 0.5, 1.5 and 3 median panel sizes outside the waterline.
+3. **Give the bodies their mass.** For freely floating bodies:
+   ```
+   python -I array_animation.py hydrostatics <run>
+   ```
+   writes `Hydrostatic[_i].in` of each body as a uniform solid that fills the submerged volume: mass ρV, centre of gravity at the centre of buoyancy, restoring from the panels, no external damping or restoring. Skip this step if your `Hydrostatic.in` files already describe the bodies (moorings, PTO damping and so on are then in the motions).
+4. **Run HAMS-MREL** as usual (`hams-mrel.exe <run>/Input <run>/Output`, see the [readme](../readme.md#installation-and-usage)). The cost is mostly the field points (see below).
+5. **Check the run** against exact answers:
+   ```
+   python -I array_animation.py check <run> --out checks
+   ```
+   It writes `check_report.txt` and PNGs, and exits with 1 on a failure (see [Checks](#checks)).
+6. **Get ParaView and ffmpeg** once per machine:
+   ```
+   python -I get_tools.py
+   ```
+   It downloads ParaView 5.13.3 from paraview.org (Windows and Linux) and, on Windows, the ffmpeg 9.1 essentials build from gyan.dev, the Windows build that ffmpeg.org links to (GPL), checks them against the checksums their sites publish and unpacks them into the git-ignored folder `Visualisation/tools`. On Linux, install ffmpeg from the system packages; on macOS, install both from their sites. Tools already installed (in `tools` or on the PATH) are used as they are.
+7. **Make the time series:**
+   ```
+   python -I array_animation.py convert <run> --out frames --heading 0 --omega0 W --sigma S --duration T
+   ```
+   It writes `surface_####.vtp`, `hulls_####.vtp`, `topsides_####.vtp`, the collections `surface.pvd`, `hulls.pvd` and `topsides.pvd`, `amplitudes.npz` (the complex amplitudes, enough to remake everything) and `README.txt` (the settings). The `.pvd` files open directly in the ParaView window too.
+8. **Render the movie:**
+   ```
+   pvpython render_array.py frames --out movie
+   ```
+   `pvpython` is in `Visualisation/tools/paraview/*/bin` after step 6; `get_tools.py` prints the full command. The result is `movie/frame.####.png` and `movie/movie.mp4`, 1920 × 1080 at 30 frames per second. Try a view first with `--frames 900 900`, which renders one frame.
+
+### Choosing the waves
+
+- **Wavelength.** Bodies scatter and radiate visibly when the wavelength is a few body sizes or less: kR of about 0.5 or more, with k the wave number and R the waterline radius. At kR of 0.5 the waves of the bodies are about a tenth of the incident wave at most; they show best with `--field eta_bodies` (step 8 options). A heave or pitch resonance inside the band makes the radiated waves stronger.
+- **The group.** `convert` adds the run's frequencies with Gaussian weights around `--omega0`, of width `--sigma`, so that at t = 0 they are all in phase at `--x0` along the heading, with peak elevation `--a0` (1 m by default). By default `--x0` is three envelope widths (c_g / σ) upstream of the first body, so the group starts just short of it. Take the frequency band about ±3σ around ω0. With one frequency the wave is regular.
+- **Frequency step.** A sum over equally spaced frequencies repeats after 2π/Δω. Keep that well above the movie length; `convert` stops otherwise. 41 frequencies over 0.6 rad/s (Δω = 0.015 rad/s) repeat after 419 s.
+- **Movie length.** The group travels at the group velocity c_g: to cross an array of length L from the default start, the movie needs about (L + 6 c_g/σ) / c_g. Example 11 (L = 243 m, ω0 = 1 rad/s, c_g = 5.7 m/s) needs 100 s.
+- **Grid.** Use at least 8 points per shortest wavelength, and a rectangle that holds the group at the start and at the end of the movie.
+- **Cost.** The field points dominate: about 2 µs of CPU time per field point, frequency, panel and mode, with 6 modes per body plus one for the diffraction. Example 11 (11 766 points, 41 frequencies, 2 340 panels, 61 modes) took 34 CPU-hours.
+
+### Options
+
+`convert`: `--heading` (one of the run's headings), `--omega0`, `--sigma` (rad/s), `--a0` (m), `--x0` (m along the heading), `--duration` (s), `--fps`, `--freeboard` (height of the drawn topsides, default half the draft).
+
+`render_array.py`: `--field eta` (the total elevation, the default) or `--field eta_bodies` (the waves of the bodies alone: elevation minus the incident wave; the surface keeps its total shape), `--range R` (colour range ±R; default ±1.5 a0, or ±0.3 a0 for `eta_bodies`), `--zoom F` (camera distance; below 1 is closer), `--camera X Y Z` and `--focus X Y Z` (a camera of your own), `--frames FIRST LAST`, `--width`, `--height`, `--fps`.
+
+### What is drawn
+
+- The surface is $\eta = \mathrm{Re}\sum_n a_n [\eta_D + \sum_b \sum_j \xi_{bj}\eta_{R,bj}] e^{-i\omega_n t}$, with $a_n$ the group amplitudes, $\eta_D$ the diffraction elevation (incident plus scattered), $\xi$ the motions of `Motion.4` and $\eta_R$ the radiated elevation per unit motion; with `Wave_diffrac_solution 2` the incident wave is added. Each surface file also holds `eta_bodies`, η minus the incident wave.
+- The bodies move as rigid bodies about `Reference_body_center`, with the linear small-angle rotation.
+- The topsides above z = 0 are drawn for the look only: the meshes are the wetted surface. The surface reaches the hull through the waterline nodes, which take the value of the nearest field point; this too is for the look only.
+
+### Limits
+
 - A single-body run writes no radiated elevation for field points on z = 0 (`OutputPressureElevation_Radiation` in [PressureElevation.f90](../src/PressureElevation.f90) writes only the pressure points), so `convert` stops on a single-body run with elevation points rather than draw a surface without the radiated waves. Multi-body runs write it.
 - A run without field points (for example one with dipole or free-surface panels, which cannot write them) gives moving hulls and the incident wave only, marked `incident wave only` in the files and in `README.txt`.
 - Generalized modes are not drawn: the tools stop.
-- `check` tests the file conventions against exact answers, writes PNGs and `check_report.txt` to `DIR`, and exits with 1 on a failure:
-  - A: the incident wave, from `PressureElevationIncidence.6p` (several bodies) or, with `--isol2`, from the difference of the diffraction files of runs with `Wave_diffrac_solution` 1 and 2, against $e^{ik(x\cos\beta + y\sin\beta)}$;
-  - B: the energy radiated through a ring of field points (centre CX, CY, radius R) against the damping, $\frac{1}{2}\omega^2 B_{jj} = \frac{1}{2}\rho g c_g \oint |\eta_{R,j}|^2 R\, d\theta$, for surge and heave of each body at the frequencies with kR > 10; with `--ring-dr`, also that the radiated wave travels outward;
-  - C: at the lowest frequency, when kR is below 0.05 for every body, the heave equals the incident elevation at the body.
-  - `check --synthetic --out DIR` runs a round trip of the conventions on made-up files.
-- `render_array.py` colours the surface by η on a diverging map (±1.5 a0 by default), or with `--field eta_bodies` by the waves of the bodies alone, η minus the incident wave (±0.3 a0 by default), which shows the scattered and radiated waves when they are small beside the incident wave; draws the hulls grey and saves `frame.####.png` at 1920 × 1080. It joins them into `movie.mp4` with `ffmpeg` when it finds it (in `Visualisation/tools` or on the PATH); otherwise it prints the command.
-- Tests: `python -m pytest pre_postprocessing_python/Visualisation`.
+- The movie is linear theory: no second-order waves, no breaking, small motions.
+
+### Checks
+
+`check` compares the run with exact answers, writes PNGs and `check_report.txt`, and exits with 1 on a failure:
+
+- A: the incident wave, from `PressureElevationIncidence.6p` (several bodies) or, with `--isol2 <run>`, from the difference of the diffraction files of runs with `Wave_diffrac_solution` 1 and 2, against $e^{ik(x\cos\beta + y\sin\beta)}$;
+- B: with `--ring CX CY R`, the energy radiated through a ring of field points of radius R around (CX, CY), against the damping, $\frac{1}{2}\omega^2 B_{jj} = \frac{1}{2}\rho g c_g \oint |\eta_{R,j}|^2 R\, d\theta$, for surge and heave of each body at the frequencies with kR > 10; with `--ring-dr DR`, also that the radiated wave travels outward (a second ring at R + DR);
+- C: at the lowest frequency, when kR is below 0.05 for every body, the heave equals the incident elevation at the body.
+
+`check --synthetic --out DIR` runs a round trip of the file conventions on made-up files. Tests: `python -m pytest pre_postprocessing_python/Visualisation`.
