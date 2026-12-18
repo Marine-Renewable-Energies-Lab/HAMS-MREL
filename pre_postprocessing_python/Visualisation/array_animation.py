@@ -119,6 +119,11 @@ def surface_amplitudes(run, ih, geo):
     xi = hr.read_motions(run)[:, ih]
     field = hr.read_field(run)
     pts = field["points"]
+    if field["radiation_missing"]:
+        raise SystemExit("%s: the run has no radiation rows for its field points on z = 0. A single-body run writes the "
+                         "radiated elevation only for pressure points (OutputPressureElevation_Radiation, "
+                         "src/PressureElevation.f90), so the waves radiated by the body would be missing from the "
+                         "surface." % run.run_dir)
     if len(pts) == 0:
         k0 = hr.wave_number(np.array([np.median(run.omega)]), run.depth)[0]
         lam = 2 * np.pi / k0
@@ -130,6 +135,14 @@ def surface_amplitudes(run, ih, geo):
     hat = field["eta_d"][:, ih, :] + np.einsum("nbj,nbjp->np", xi, field["eta_r"])
     if run.isol == 2:
         hat = hat + wg.incident(pts, run.omega, run.headings[ih], run.depth)
+    # Close the gap between the innermost field points and the hull: the waterline nodes join the surface with the
+    # value of the nearest field point (graphics only; field points on the hull itself are not computed).
+    wl = np.vstack([np.column_stack([loop, np.zeros(len(loop))]) for g in geo for loop in g["loops"]] or
+                   [np.zeros((0, 3))])
+    if len(wl):
+        near = np.argmin(np.linalg.norm(wl[:, None, :2] - pts[None, :, :2], axis=2), axis=1)
+        pts = np.vstack([pts, wl])
+        hat = np.hstack([hat, hat[:, near]])
     return pts, hat, xi, False
 
 
@@ -161,7 +174,8 @@ def cmd_convert(args):
     nn = np.sort(np.linalg.norm(pts[:, None, :2] - pts[None, ::max(1, len(pts) // 400), :2], axis=2), axis=0)
     spacing = float(np.median(nn[1])) if len(pts) > 1 else 1.0
     holes = [loop for g in geo for loop in g["loops"]]
-    tri = ve.triangulate_surface(pts[:, :2], holes, max_edge=3.0 * max(spacing, max(g["panel"] for g in geo)))
+    tri = ve.triangulate_surface(pts[:, :2], [0.999 * (h - h.mean(axis=0)) + h.mean(axis=0) for h in holes],
+                                 max_edge=3.0 * max(spacing, max(g["panel"] for g in geo)))
     tri_list = tri.tolist()
 
     # hulls and topsides: all bodies in one file per frame
@@ -279,6 +293,9 @@ def check_incident(run, out, isol2_dir, report):
 def check_radiation(run, out, ring, ring_dr, report):
     field = hr.read_field(run)
     pts = field["points"]
+    if field["radiation_missing"]:
+        report.append(("B", "skipped: the file has no radiation rows at the elevation points (single-body run)", True))
+        return
     cx, cy, r = ring
     d = np.hypot(pts[:, 0] - cx, pts[:, 1] - cy)
     on = np.abs(d - r) < 1e-3

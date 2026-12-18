@@ -264,8 +264,11 @@ def motion_from_file(re, im, mode, refl):
 
 
 def diffraction_from_file(re, im):
-    """Diffraction elevation per unit amplitude, e^{-i omega t}: the file holds (-Im v, -Re v)."""
-    return -np.asarray(im) - 1j * np.asarray(re)
+    """Diffraction (and incidence) elevation per unit amplitude, e^{-i omega t}: the complex conjugate of the file value,
+    as for the radiation values. Measured, not read off the source: the incidence files of example 2 and of a trial
+    run, and the difference of the diffraction files of runs with Wave_diffrac_solution 1 and 2, decode to
+    e^{i k (x cos b + y sin b)} to 1e-7 this way, in the same convention as Motion.4 (array_animation.py check)."""
+    return np.conj(np.asarray(re) + 1j * np.asarray(im))
 
 
 def radiation_from_file(re, im, mode, refl):
@@ -316,16 +319,20 @@ def read_field(run):
     """Elevations at the field points on z = 0 (pressure points, z != 0, are left out).
     eta_d (nw, nh, nfp): diffraction (incident + scattered when ISOL = 1, scattered when 2);
     eta_r (nw, nbody, 6, nfp): radiated elevation per unit motion; eta_i (nw, nh, nfp) from
-    PressureElevationIncidence.6p (multi-body runs only), else None. All e^{-i omega t}."""
+    PressureElevationIncidence.6p (multi-body runs only), else None. All e^{-i omega t}. radiation_missing: True when
+    the file has no radiation rows for some points on z = 0 (single-body runs, see below)."""
     nfp = len(run.field_points)
     nw, nh, nb = len(run.omega), len(run.headings), run.nbody
     eta_d = np.zeros((nw, nh, nfp), dtype=complex)
     eta_r = np.zeros((nw, nb, 6, nfp), dtype=complex)
+    have_r = np.zeros(nfp, dtype=bool)
     if nfp == 0:
-        return {"eta_d": eta_d, "eta_r": eta_r, "eta_i": None, "points": run.field_points}
+        return {"eta_d": eta_d, "eta_r": eta_r, "eta_i": None, "points": run.field_points,
+                "radiation_missing": False}
 
     def put_radiation(v, body, oufr, ipt):
         iw = _freq_index(run, [oufr])[0]
+        have_r[ipt - 1] = True
         vals = [float(x) for x in v]
         for j in range(6):
             eta_r[iw, body, j, ipt - 1] = radiation_from_file(vals[2 * j], vals[2 * j + 1], j + 1, run.refl)
@@ -370,5 +377,9 @@ def read_field(run):
             ih = _head_index(run, float(v[1]))[0]
             eta_i[iw, ih, int(v[2]) - 1] = diffraction_from_file(float(v[5]), float(v[6]))
     keep = np.abs(run.field_points[:, 2]) < 1e-6
+    # A single-body run writes no radiation rows for points on z = 0 (OutputPressureElevation_Radiation,
+    # src/PressureElevation.f90, writes inside IF (ABS(XP(3)).GT.1.E-6)); eta_r is then zero there and flagged.
+    missing = bool(np.any(keep & ~have_r))
     return {"eta_d": eta_d[:, :, keep], "eta_r": eta_r[:, :, :, keep],
-            "eta_i": None if eta_i is None else eta_i[:, :, keep], "points": run.field_points[keep]}
+            "eta_i": None if eta_i is None else eta_i[:, :, keep], "points": run.field_points[keep],
+            "radiation_missing": missing}

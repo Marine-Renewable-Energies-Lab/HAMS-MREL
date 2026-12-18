@@ -103,7 +103,7 @@ def write_run(folder, nbody=2, separate=0, depth=14.5, ftype=3, omega=(0.8, 1.0)
         return "".join(es(x) for x in vals)
 
     def dif(v):
-        return -v.imag, -v.real      # the file holds (-Im v, -Re v)
+        return v.real, -v.imag       # the file holds conj(v), measured on solver output (hams_run.diffraction_from_file)
 
     multi = nbody > 1
     sep = bool(separate) and multi
@@ -116,7 +116,9 @@ def write_run(folder, nbody=2, separate=0, depth=14.5, ftype=3, omega=(0.8, 1.0)
             if sep:
                 for b in range(nbody):
                     radf[b].write("%s%10d%s\n" % (es(freqs[iw]), ip + 1, rad_vals(iw, b, ip)))
-            else:
+            elif multi or abs(points[ip][2]) > 1e-6:
+                # the single-body solver writes radiation rows for pressure points only (OutputPressureElevation_
+                # Radiation, src/PressureElevation.f90: the WRITE is inside IF (ABS(XP(3)).GT.1.E-6))
                 main.write("%s%10d%s\n" % (es(freqs[iw]), ip + 1, rad_vals(iw, 0, ip)))
                 for b in range(1, nbody):
                     main.write("%24s%s\n" % ("", rad_vals(iw, b, ip)))
@@ -139,4 +141,7 @@ def write_run(folder, nbody=2, separate=0, depth=14.5, ftype=3, omega=(0.8, 1.0)
         inc.close()
     if not multi:
         true["eta_i"] = None
+        for ip in range(npt):
+            if abs(points[ip][2]) <= 1e-6:
+                true["eta_r"][:, :, :, ip] = 0.0      # not written by the solver
     return true

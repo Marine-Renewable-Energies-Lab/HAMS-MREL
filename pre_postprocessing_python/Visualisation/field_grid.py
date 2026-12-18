@@ -29,8 +29,10 @@ def median_panel_size(nodes, panels):
 
 
 def make_grid(x_range, y_range, spacing, bodies):
-    """Points (n, 3) at z = 0: the rectangle at the spacing, without the points within radius + panel size of a body
-    centre, plus rings at radius + panel size and radius + 3 panel sizes, about one spacing apart (at least 12 points).
+    """Points (n, 3) at z = 0: the rectangle at the spacing, without the points near a body, plus three rings per body at
+    0.5, 1.5 and 3 panel sizes outside its waterline radius, with points about one panel size apart (at least 12), so
+    that the surface follows the waves scattered and radiated close to the hull. The inner ring stays half a panel size
+    off the hull, as field points much closer to a panel than its size are not accurate.
     bodies: list of (centre_xy, radius, panel_size); a body of radius 0 (submerged) gets no hole and no ring."""
     xs = np.arange(x_range[0], x_range[1] + 0.5 * spacing, spacing)
     ys = np.arange(y_range[0], y_range[1] + 0.5 * spacing, spacing)
@@ -42,8 +44,8 @@ def make_grid(x_range, y_range, spacing, bodies):
         if r <= 0:
             continue
         keep &= np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) >= r + 3.0 * h + 0.5 * spacing
-        for rr in (r + h, r + 3.0 * h):
-            n = max(12, int(np.ceil(2 * np.pi * rr / min(spacing, 2 * np.pi * rr / 12))))
+        for rr in (r + 0.5 * h, r + 1.5 * h, r + 3.0 * h):
+            n = max(12, int(np.ceil(2 * np.pi * rr / min(spacing, h))))
             th = 2 * np.pi * np.arange(n) / n
             rings.append(np.column_stack([c[0] + rr * np.cos(th), c[1] + rr * np.sin(th)]))
     pts = pts[keep]
@@ -53,7 +55,7 @@ def make_grid(x_range, y_range, spacing, bodies):
     ok = np.ones(len(pts), dtype=bool)
     for (c, r, h) in bodies:
         if r > 0:
-            ok &= np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) >= r + h - 1e-9
+            ok &= np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) >= r + 0.5 * h - 1e-9
     pts = pts[ok]
     return np.column_stack([pts, np.zeros(len(pts))])
 

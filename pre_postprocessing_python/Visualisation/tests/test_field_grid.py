@@ -21,16 +21,16 @@ def test_no_point_inside_holes():
     assert np.all(pts[:, 2] == 0.0)
     for (c, r, h) in BODIES:
         d = np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1])
-        assert d.min() >= r + h - 1e-9
+        assert d.min() >= r + 0.5 * h - 1e-9
 
 
 def test_rings_present():
     pts = fg.make_grid((-50, 100), (-40, 40), 5.0, BODIES)
     for (c, r, h) in BODIES:
         d = np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1])
-        n1 = np.sum(np.abs(d - (r + h)) < 1e-9)
-        n3 = np.sum(np.abs(d - (r + 3 * h)) < 1e-9)
-        assert n1 >= 6 and n3 >= n1
+        rings = [np.sum(np.abs(d - (r + f * h)) < 1e-9) for f in (0.5, 1.5, 3.0)]
+        # about one panel size apart along each ring
+        assert all(n >= int(2 * np.pi * (r + f * h) / h) for n, f in zip(rings, (0.5, 1.5, 3.0)))
 
 
 def test_waterline_radius_and_panel_size():

@@ -42,8 +42,10 @@ def test_convention_round_trip(tmp_path, nbody, separate):
     assert close(f["eta_r"], true["eta_r"])
     if nbody > 1:
         assert close(f["eta_i"], true["eta_i"])
+        assert not f["radiation_missing"]
     else:
         assert f["eta_i"] is None
+        assert f["radiation_missing"]       # elevation points only: the single-body solver writes no radiation rows
 
 
 def test_frequency_types_in_file(tmp_path):
@@ -108,3 +110,19 @@ def test_lcs_angle_in_radians():
     # ReadBodyMeshMulti (src/ReadPanelMeshMulti.f90) rotates by LCS(4) in radians
     out = hr.place(np.array([[1.0, 0.0, -1.0]]), [10.0, 5.0, 0.0, np.pi / 2])
     assert np.allclose(out, [[10.0, 6.0, -1.0]])
+
+
+def test_example2_incidence_file_is_the_incident_wave():
+    # The committed incidence elevations of example 2 decode to e^{i k (x cos b + y sin b)} (e^{-i omega t}) at every
+    # point, frequency and heading: the diffraction-file convention, measured, not read off the source.
+    import wave_group as wg
+    run = hr.read_run(synthetic.EXAMPLE2)
+    f = hr.read_field(run)
+    inc = np.stack([wg.incident(f["points"], run.omega, h, run.depth) for h in run.headings], axis=1)
+    ratio = f["eta_i"] / inc
+    assert np.max(np.abs(np.abs(ratio) - 1.0)) < 1e-4
+    # the phase error grows with k x only (the solver's wave number differs by 2e-5 to 3e-5 relative at kh = 58 to 233; the
+    # example's points are 750 m out, where k x is about 12 000 rad); a wrong decode is off by pi / 2 or more
+    k = hr.wave_number(run.omega, run.depth)
+    kx = np.abs(k[:, None, None] * np.linalg.norm(f["points"][:, :2], axis=1)[None, None, :])
+    assert np.all(np.abs(np.angle(ratio)) <= 5e-5 * kx + 1e-3)

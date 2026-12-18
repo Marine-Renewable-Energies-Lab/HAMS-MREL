@@ -29,7 +29,14 @@ def convert(tmp_path, nbody, points=None):
     return rc, run_dir, out, true
 
 
-@pytest.mark.parametrize("nbody", [1, 3])
+def test_single_body_elevation_points_stop(tmp_path):
+    pts = [(-100.0 + 10 * i, -60.0, 0.0) for i in range(30)]
+    with pytest.raises(SystemExit) as e:
+        convert(tmp_path, 1, points=pts)
+    assert "radiation" in str(e.value)
+
+
+@pytest.mark.parametrize("nbody", [3])
 def test_convert_synthetic(tmp_path, nbody):
     pts = [(-100.0 + 10 * i, -60.0 + 7 * j, 0.0) for i in range(30) for j in range(20)]
     rc, run_dir, out, true = convert(tmp_path, nbody, points=pts)
@@ -43,10 +50,37 @@ def test_convert_synthetic(tmp_path, nbody):
     # the surface at one point and one time is the synthesis of the inputs: total = diffraction + sum xi * radiation
     ih = 1
     hat = true["eta_d"][:, ih, :] + np.einsum("nbj,nbjp->np", true["xi"][:, ih], true["eta_r"])
-    assert np.allclose(d["eta_hat"], hat, rtol=2e-5, atol=2e-5 * np.abs(hat).max())
+    npt = hat.shape[1]          # the field points come first; the waterline points follow
+    assert np.allclose(d["eta_hat"][:, :npt], hat, rtol=2e-5, atol=2e-5 * np.abs(hat).max())
     t = 0.4
     eta = wg.synthesise(d["amps"], d["eta_hat"], d["omega"], t)
     assert np.allclose(eta, aa.surface_at(d, t))
+
+
+def test_surface_reaches_waterline(tmp_path):
+    import field_grid as fg
+    run_dir = str(tmp_path / "run")
+    geo_r, h = 4.51, 1.0
+    pts = fg.make_grid((-60, 60), (-40, 40), 5.0, [((0.0, 0.0), geo_r, h), ((300.0, 0.0), geo_r, h)])
+    synthetic.write_run(run_dir, nbody=2, omega=W, headings=(0.0,), points=[tuple(p) for p in pts],
+                        positions=[(0.0, 0.0, 0.0), (300.0, 0.0, 0.0)])
+    out = str(tmp_path / "out")
+    assert aa.main(["convert", run_dir, "--out", out, "--heading", "0", "--duration", "1", "--fps", "2"]) == 0
+    d = np.load(os.path.join(out, "amplitudes.npz"))
+    r = np.hypot(d["points"][:, 0], d["points"][:, 1])
+    run = hr.read_run(run_dir)
+    assert run.nbody == 2
+    wl = run.hulls[0][0]
+    wl = wl[np.abs(wl[:, 2]) < 1e-6]
+    assert np.sum(r < geo_r + 0.01) >= len(np.unique(np.round(wl[:, :2], 6), axis=0))
+    # every triangle of the surface lies outside the waterline
+    tri = d["triangles"]
+    cen = d["points"][tri][:, :, :2].mean(axis=1)
+    assert np.all(np.hypot(cen[:, 0], cen[:, 1]) > 4.4)
+    # waterline points carry the value of the nearest field point
+    i = int(np.argmin(r))
+    j = int(np.argmin(np.where(r > geo_r + 0.1, np.hypot(*(d["points"][:, :2] - d["points"][i, :2]).T), np.inf)))
+    assert np.allclose(d["eta_hat"][:, i], d["eta_hat"][:, j])
 
 
 def test_heading_not_in_run(tmp_path):
