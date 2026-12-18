@@ -26,7 +26,7 @@ check: the file conventions against exact answers (PNGs in DIR, exit 1 on any fa
     A  incident wave: PressureElevationIncidence.6p (multi-body runs), and with --isol2 the difference of the
        diffraction files of the same run with Wave_diffrac_solution 1 and 2, against e^{i k (x cos b + y sin b)};
     B  radiated energy on the ring (CX, CY, R): 1/2 w^2 B_jj = 1/2 rho g c_g int |eta_R,j|^2 R dtheta for every body and
-       mode, and with --ring-dr the radiated wave travels outward (phase grows by k DR);
+       mode at the frequencies with k R > 10, and with --ring-dr the radiated wave travels outward (phase grows by k DR);
     C  at the lowest frequency, if k R_body < 0.05, the heave of each body equals the incident elevation at its centre;
     D  (--synthetic) the file conventions round-trip on a synthetic run.
 """
@@ -292,7 +292,10 @@ def check_radiation(run, out, ring, ring_dr, report):
     B = read_damping(run)
     cg = wg.group_velocity(run.omega, run.depth)
     rows, x = [], []
+    kr = hr.wave_number(run.omega, run.depth) * r
     for iw, w in enumerate(run.omega):
+        if kr[iw] < 10.0:
+            continue           # the ring must be in the far field of the radiated wave
         for b in range(run.nbody):
             for j in (0, 2):
                 e = field["eta_r"][iw, b, j][on][order]
@@ -301,6 +304,9 @@ def check_radiation(run, out, ring, ring_dr, report):
                 power = 0.5 * w ** 2 * B[iw, 6 * b + j, 6 * b + j]
                 rows.append((w, b + 1, j + 1, power, flux))
                 x.append(len(x))
+    if not rows:
+        report.append(("B", "skipped: no frequency with k R > 10 on the ring", True))
+        return
     rows = np.array(rows)
     big = rows[:, 3] > 1e-3 * rows[:, 3].max()
     rel = np.abs(rows[:, 4] - rows[:, 3]) / np.maximum(rows[:, 3], 1e-30)
