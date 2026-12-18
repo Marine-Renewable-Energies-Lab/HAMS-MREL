@@ -34,10 +34,12 @@ def wave_number(omega, depth, g=G):
     k0 = omega ** 2 / g
     if depth is None or depth < 0:
         return k0
+    if np.all(k0 * depth > 20.0):
+        return k0                      # tanh(kh) = 1 to machine precision
     k = np.where(k0 * depth > 1.0, k0, omega / np.sqrt(g * depth))
     for _ in range(100):
         f = g * k * np.tanh(k * depth) - omega ** 2
-        df = g * np.tanh(k * depth) + g * k * depth / np.cosh(k * depth) ** 2
+        df = g * np.tanh(k * depth) + g * k * depth / np.cosh(np.minimum(k * depth, 300.0)) ** 2
         step = f / df
         k = k - step
         if np.all(np.abs(step) < 1e-14 * np.maximum(k, 1e-30)):
