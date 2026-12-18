@@ -102,3 +102,9 @@ def test_gen_mod_stops(tmp_path):
     (tmp_path / "run" / "Input" / "gen_mod_1_3.txt").write_text("1\n")
     with pytest.raises(SystemExit):
         hr.read_run(str(tmp_path / "run"))
+
+
+def test_lcs_angle_in_radians():
+    # ReadBodyMeshMulti (src/ReadPanelMeshMulti.f90) rotates by LCS(4) in radians
+    out = hr.place(np.array([[1.0, 0.0, -1.0]]), [10.0, 5.0, 0.0, np.pi / 2])
+    assert np.allclose(out, [[10.0, 6.0, -1.0]])

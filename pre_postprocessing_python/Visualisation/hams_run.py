@@ -220,9 +220,10 @@ def mirrored(nodes, panels, isx, isy):
 
 
 def place(nodes, lcs):
-    """Body mesh in its local frame to global: rotation by the LCS angle (degrees) about z, then the LCS translation."""
+    """Body mesh in its local frame to global, as ReadBodyMeshMulti (src/ReadPanelMeshMulti.f90): rotation by the LCS
+    angle (radians) about z, then the LCS translation."""
     x0, y0, z0, ang = lcs
-    c, s = np.cos(np.radians(ang)), np.sin(np.radians(ang))
+    c, s = np.cos(ang), np.sin(ang)
     n = np.asarray(nodes, dtype=float)
     return np.column_stack([x0 + c * n[:, 0] - s * n[:, 1], y0 + s * n[:, 0] + c * n[:, 1], z0 + n[:, 2]])
 
