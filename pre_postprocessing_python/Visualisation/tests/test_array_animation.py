@@ -140,3 +140,11 @@ def test_hydrostatics_cylinder(tmp_path):
 
 def test_check_synthetic(tmp_path):
     assert aa.main(["check", "--synthetic", "--out", str(tmp_path / "c")]) == 0
+
+
+def test_grid_refuses_single_body_write(tmp_path):
+    run_dir = str(tmp_path / "run")
+    synthetic.write_run(run_dir, nbody=1, omega=W, headings=(0.0,))
+    with pytest.raises(SystemExit) as e:
+        aa.main(["grid", run_dir, "--x", "-50", "50", "--y", "-50", "50", "--spacing", "10", "--write"])
+    assert "single-body" in str(e.value)

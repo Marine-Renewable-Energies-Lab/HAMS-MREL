@@ -216,7 +216,18 @@ def mirrored(nodes, panels, isx, isy):
         for p in panels:
             q = [j + k * n for j in p]
             out_panels.append(q[::-1] if flip else q)
-    return np.vstack(out_nodes), out_panels
+    if len(signs) == 1:
+        return np.vstack(out_nodes), out_panels
+    # the images share the nodes on the symmetry planes: merge coincident nodes so the hull is one closed surface
+    allnodes = np.vstack(out_nodes)
+    scale = max(1.0, np.abs(allnodes).max())
+    key = np.round(allnodes / scale, 9)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    order = np.argsort(first)
+    new = np.empty(len(order), dtype=int)
+    new[order] = np.arange(len(order))
+    remap = new[np.ravel(inverse)]
+    return allnodes[first[order]], [[int(remap[j]) for j in p] for p in out_panels]
 
 
 def place(nodes, lcs):

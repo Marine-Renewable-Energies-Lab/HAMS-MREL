@@ -86,7 +86,7 @@ HAMS-MREL produces output files in multiple established formats to support post-
 
 ### Animations
 
-Python scripts turn a run of one body or several into a [ParaView](https://www.paraview.org) movie: a wave group passes the bodies, which move as computed, with the waves they scatter and radiate on the free surface. The steps, from setting up the field points to the MP4, are in [docs/python_scripts.md](docs/python_scripts.md#animations-in-paraview); example 11 is set up for them.
+Python scripts turn a multi-body run (or a single body in the incident wave) into a [ParaView](https://www.paraview.org) movie: a wave group passes the bodies, which move as computed, with the waves they scatter and radiate on the free surface. The steps, from setting up the field points to the MP4, are in [docs/python_scripts.md](docs/python_scripts.md#animations-in-paraview); example 11 is set up for them.
 
 ### Examples
 

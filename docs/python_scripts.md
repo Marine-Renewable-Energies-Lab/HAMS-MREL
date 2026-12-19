@@ -327,7 +327,7 @@ python -I qtf_field_plots.py check
 
 ## Animations in ParaView
 
-The scripts in `Visualisation/` make a movie of a first-order run, of one body or several: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this (see [Example 11](#example-11)).
+The scripts in `Visualisation/` make a movie of a first-order run: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. A multi-body run gives the full surface; a single-body run gives the moving body in the incident wave only (see [Limits](#limits)). `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this (see [Example 11](#example-11)).
 
 The scripts need `numpy`, `scipy` and `matplotlib`. Rendering needs ParaView's `pvpython`, and `ffmpeg` for the MP4; `get_tools.py` downloads both (step 6).
 
@@ -335,12 +335,12 @@ The scripts need `numpy`, `scipy` and `matplotlib`. Rendering needs ParaView's `
 
 Run the commands from `pre_postprocessing_python/Visualisation`. `<run>` is a run folder with `Input/` and, after the run, `Output/Wamit_format/`.
 
-1. **Set up the run.** Start from the `ControlFile.in` and meshes of your case (one body or several, any depth, any frequency type). For a movie, set one heading (or the few you want), `Wave_diffrac_solution 1` and, for several bodies, `separate_wamit_diffraction_and_radiation_files 1` (smaller files to read).
+1. **Set up the run.** Start from the `ControlFile.in` and meshes of your case (several bodies for the full surface, any depth, any frequency type). For a movie, set one heading (or the few you want), `Wave_diffrac_solution 1` and, for several bodies, `separate_wamit_diffraction_and_radiation_files 1` (smaller files to read).
 2. **Choose the waves and the grid** (see [Choosing the waves](#choosing-the-waves) below), then write them into `ControlFile.in`:
    ```
    python -I array_animation.py grid <run> --x X0 X1 --y Y0 Y1 --spacing S --omega W0 W1 DW --write
    ```
-   This replaces the frequency list and the field points. The field points cover the rectangle at the spacing, with a hole at each body and three rings of points around it, at 0.5, 1.5 and 3 median panel sizes outside the waterline.
+   This replaces the frequency list and the field points. For a single-body run, `--write` stops and writes nothing, as its field points could not be used. The field points cover the rectangle at the spacing, with a hole at each body and three rings of points around it, at 0.5, 1.5 and 3 median panel sizes outside the waterline.
 3. **Give the bodies their mass.** For freely floating bodies:
    ```
    python -I array_animation.py hydrostatics <run>
@@ -400,12 +400,12 @@ Converting the run makes 3 900 frames of about 3.6 MB each (14 GB); delete them 
 ### What is drawn
 
 - The surface is $\eta = \mathrm{Re}\sum_n a_n [\eta_D + \sum_b \sum_j \xi_{bj}\eta_{R,bj}] e^{-i\omega_n t}$, with $a_n$ the group amplitudes, $\eta_D$ the diffraction elevation (incident plus scattered), $\xi$ the motions of `Motion.4` and $\eta_R$ the radiated elevation per unit motion; with `Wave_diffrac_solution 2` the incident wave is added. Each surface file also holds `eta_bodies`, η minus the incident wave.
-- The bodies move as rigid bodies about `Reference_body_center`, with the linear small-angle rotation.
+- The bodies move as rigid bodies about `Reference_body_center`. The rotation angles of `Motion.4` are applied as a finite rotation about the axis they define, so the hull keeps its shape at large angles; to first order this is the linear rotation.
 - The topsides above z = 0 are drawn for the look only: the meshes are the wetted surface. The surface reaches the hull through the waterline nodes, which take the value of the nearest field point; this too is for the look only.
 
 ### Limits
 
-- A single-body run writes no radiated elevation for field points on z = 0 (`OutputPressureElevation_Radiation` in [PressureElevation.f90](../src/PressureElevation.f90) writes only the pressure points), so `convert` stops on a single-body run with elevation points rather than draw a surface without the radiated waves. Multi-body runs write it.
+- A single-body run writes no radiated elevation for field points on z = 0 (`OutputPressureElevation_Radiation` in [PressureElevation.f90](../src/PressureElevation.f90) writes only the pressure points), so `convert` stops on a single-body run with elevation points rather than draw a surface without the radiated waves, and `grid --write` will not write them. Multi-body runs write it.
 - A run without field points (for example one with dipole or free-surface panels, which cannot write them) gives moving hulls and the incident wave only, marked `incident wave only` in the files and in `README.txt`.
 - Generalized modes are not drawn: the tools stop.
 - The movie is linear theory: no second-order waves, no breaking, small motions.

@@ -151,4 +151,4 @@ def topside(nodes, panels, freeboard):
             out_nodes.append(c)
             for i in range(n):
                 out_panels.append([base + n + (i + 1) % n, base + n + i, ic])
-    return np.array(out_nodes), out_panels
+    return np.array(out_nodes, dtype=float).reshape(-1, 3), out_panels

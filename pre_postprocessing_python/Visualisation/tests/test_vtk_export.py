@@ -83,3 +83,53 @@ def test_topside_closed():
     # every edge of the topside, its bottom edges included (they are the hull waterline), is used twice
     assert all(counts[e] == 2 for e in top)
     assert sum(1 for e in counts if e[0][2] == 0.0 and e[1][2] == 0.0 and counts[e] == 1) == 0
+
+
+def half_cylinder_run(tmp_path, radius=2.0, draft=3.0, nt=8, nz=3):
+    """A half cylinder (y >= 0, ISY = 1) as a one-body run: its mirrored hull must have one closed waterline."""
+    nodes, panels = [], []
+    th = np.linspace(0.0, np.pi, nt + 1)
+    zs = np.linspace(0.0, -draft, nz + 1)
+    idx = {}
+    for i, z in enumerate(zs):
+        for j, t in enumerate(th):
+            idx[i, j] = len(nodes) + 1
+            nodes.append((radius * np.cos(t), radius * np.sin(t), z))
+    for i in range(nz):
+        for j in range(nt):
+            panels.append((idx[i, j], idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1]))
+    ib = len(nodes) + 1
+    nodes.append((0.0, 0.0, -draft))
+    for j in range(nt):
+        panels.append((idx[nz, j], ib, idx[nz, j + 1]))
+    lines = ["    --------------Hull Mesh File---------------", "",
+             "    # Number of Panels, Nodes, X-Symmetry and Y-Symmetry",
+             "         %d         %d           0           1" % (len(panels), len(nodes)), "",
+             "    # Start Definition of Node Coordinates"]
+    lines += ["%5d %14.6f %14.6f %14.6f" % ((i + 1,) + tuple(n)) for i, n in enumerate(nodes)]
+    lines += ["   # End Definition of Node Coordinates", "", "   # Start Definition of Node Relations"]
+    lines += ["%5d %5d " % (i + 1, len(p)) + " ".join("%5d" % j for j in p) for i, p in enumerate(panels)]
+    lines += ["   # End Definition of Node Relations", "", "    --------------End Hull Mesh File---------------"]
+    mesh = tmp_path / "half.pnl"
+    mesh.write_text("\n".join(lines) + "\n")
+    synthetic.write_run(str(tmp_path / "run"), nbody=1, mesh=str(mesh))
+    return hr.read_run(str(tmp_path / "run"))
+
+
+def test_mirrored_mesh_one_closed_waterline_and_topside(tmp_path):
+    run = half_cylinder_run(tmp_path)
+    nodes, panels = run.hulls[0]
+    loops = ve.waterline_loops(nodes, panels)
+    assert len(loops) == 1 and len(loops[0]) == 16
+    tn, tp = ve.topside(nodes, panels, freeboard=1.0)
+    allnodes = np.vstack([nodes, tn])
+    allp = [list(p) for p in panels] + [[j + len(nodes) for j in p] for p in tp]
+    counts = edge_counts(allnodes, allp)
+    assert all(counts[e] == 2 for e in edge_counts(tn, tp))
+
+
+def test_topside_of_submerged_body_is_empty():
+    nodes = np.array([[0, 0, -1], [1, 0, -1], [0, 1, -1], [0, 0, -2]], dtype=float)
+    panels = [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]]
+    tn, tp = ve.topside(nodes, panels, freeboard=1.0)
+    assert tn.shape == (0, 3) and tp == []

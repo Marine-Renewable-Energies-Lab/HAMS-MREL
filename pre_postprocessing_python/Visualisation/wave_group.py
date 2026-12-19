@@ -56,8 +56,22 @@ def assert_no_repeat(omega, duration):
                          "would come back; use a finer frequency step" % (duration, repeat_time(omega)))
 
 
+def rotation_matrix(theta):
+    """Rotation by the angle |theta| (rad) about the axis theta / |theta| (Rodrigues). To first order it is
+    x + theta x x, the linear rotation of the motions; unlike that, it keeps the hull's shape at large angles."""
+    theta = np.asarray(theta, dtype=float)
+    a = np.linalg.norm(theta)
+    if a < 1e-12:
+        return np.eye(3)
+    k = theta / a
+    kx = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+    return np.eye(3) + np.sin(a) * kx + (1.0 - np.cos(a)) * kx.dot(kx)
+
+
 def rigid_move(nodes, centre, xi6):
-    """Nodes moved by translation xi6[:3] and small rotation xi6[3:] (rad) about the centre: x + t + theta x (x - c)."""
-    nodes = np.asarray(nodes, dtype=float)
+    """Nodes moved by translation xi6[:3] and rotation vector xi6[3:] (rad) about the centre: c + t + R (x - c). The
+    rotation is applied as a finite rotation (rotation_matrix), so large linear motions do not stretch the hull."""
+    nodes = np.asarray(nodes, dtype=float).reshape(-1, 3)
     xi6 = np.asarray(xi6, dtype=float)
-    return nodes + xi6[:3] + np.cross(xi6[3:], nodes - np.asarray(centre, dtype=float))
+    c = np.asarray(centre, dtype=float)
+    return c + xi6[:3] + (nodes - c).dot(rotation_matrix(xi6[3:]).T)

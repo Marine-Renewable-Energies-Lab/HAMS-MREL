@@ -71,7 +71,7 @@ def test_rigid_move_translation_and_small_rotation():
     moved = wg.rigid_move(nodes, centre, np.array([0.1, 0.2, 0.3, 0.0, 0.0, 0.0]))
     assert np.allclose(moved, nodes + [0.1, 0.2, 0.3])
     yaw = wg.rigid_move(nodes, centre, np.array([0, 0, 0, 0, 0, 0.01]))
-    assert np.allclose(yaw[0], [1.0, 0.01, 0.0]) and np.allclose(yaw[1], [-0.02, 2.0, -1.0])
+    assert np.allclose(yaw[0], [1.0, 0.01, 0.0], atol=1e-4) and np.allclose(yaw[1], [-0.02, 2.0, -1.0], atol=1e-4)
 
 
 def test_repeat_guard():
@@ -79,3 +79,19 @@ def test_repeat_guard():
     wg.assert_no_repeat(W, 60.0)
     with pytest.raises(ValueError):
         wg.assert_no_repeat(W, 500.0)
+
+
+def test_rigid_move_finite_rotation_keeps_shape():
+    # a 90 degree yaw turns x into y, and a large pitch keeps every distance to the centre
+    nodes = np.array([[1.0, 0.0, 0.0], [0.0, 2.0, -1.0], [3.0, -1.0, 2.0]])
+    centre = np.array([0.5, 0.0, -1.0])
+    yaw = wg.rigid_move(np.array([[1.0, 0.0, 0.0]]), np.zeros(3), np.array([0, 0, 0, 0, 0, np.pi / 2]))
+    assert np.allclose(yaw[0], [0.0, 1.0, 0.0])
+    moved = wg.rigid_move(nodes, centre, np.array([0.3, -0.2, 0.1, 0.2, np.radians(72.0), -0.4]))
+    d0 = np.linalg.norm(nodes[:, None] - nodes[None], axis=2)
+    d1 = np.linalg.norm(moved[:, None] - moved[None], axis=2)
+    assert np.allclose(d0, d1)
+
+
+def test_rigid_move_empty():
+    assert wg.rigid_move(np.zeros((0, 3)), np.zeros(3), np.ones(6)).shape == (0, 3)

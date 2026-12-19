@@ -70,6 +70,11 @@ def body_geometry(run):
 
 def cmd_grid(args):
     run = hr.read_run(args.run_dir)
+    if args.write and run.nbody == 1:
+        raise SystemExit("%s: a single-body run writes no radiated elevation for field points on z = 0 "
+                         "(OutputPressureElevation_Radiation, src/PressureElevation.f90), so convert could not use "
+                         "them; nothing written. Leave the field points out: convert then draws the moving body in "
+                         "the incident wave." % args.run_dir)
     geo = body_geometry(run)
     pts = fg.make_grid(args.x, args.y, args.spacing, [(g["centre"], g["radius"], g["panel"]) for g in geo])
     omega = run.omega if args.omega is None else np.arange(args.omega[0], args.omega[1] + 0.5 * args.omega[2],
