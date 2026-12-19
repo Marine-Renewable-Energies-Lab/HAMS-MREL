@@ -327,7 +327,7 @@ python -I qtf_field_plots.py check
 
 ## Animations in ParaView
 
-The scripts in `Visualisation/` make a movie of a first-order run, of one body or several: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this.
+The scripts in `Visualisation/` make a movie of a first-order run, of one body or several: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this (see [Example 11](#example-11)).
 
 The scripts need `numpy`, `scipy` and `matplotlib`. Rendering needs ParaView's `pvpython`, and `ffmpeg` for the MP4; `get_tools.py` downloads both (step 6).
 
@@ -373,9 +373,23 @@ Run the commands from `pre_postprocessing_python/Visualisation`. `<run>` is a ru
 - **Wavelength.** Bodies scatter and radiate visibly when the wavelength is a few body sizes or less: kR of about 0.5 or more, with k the wave number and R the waterline radius. At kR of 0.5 the waves of the bodies are about a tenth of the incident wave at most; they show best with `--field eta_bodies` (step 8 options). A heave or pitch resonance inside the band makes the radiated waves stronger.
 - **The group.** `convert` adds the run's frequencies with Gaussian weights around `--omega0`, of width `--sigma`, so that at t = 0 they are all in phase at `--x0` along the heading, with peak elevation `--a0` (1 m by default). By default `--x0` is three envelope widths (c_g / σ) upstream of the first body, so the group starts just short of it. Take the frequency band about ±3σ around ω0. With one frequency the wave is regular.
 - **Frequency step.** A sum over equally spaced frequencies repeats after 2π/Δω. Keep that well above the movie length; `convert` stops otherwise. 41 frequencies over 0.6 rad/s (Δω = 0.015 rad/s) repeat after 419 s.
-- **Movie length.** The group travels at the group velocity c_g: to cross an array of length L from the default start, the movie needs about (L + 6 c_g/σ) / c_g. Example 11 (L = 243 m, ω0 = 1 rad/s, c_g = 5.7 m/s) needs 100 s.
+- **Movie length.** The group travels at the group velocity c_g: to cross an array of length L from the default start, the movie needs about (L + 6 c_g/σ) / c_g. Example 11 (L = 243 m, ω0 = 1.4 rad/s, c_g = 3.6 m/s) needs about 130 s.
 - **Grid.** Use at least 8 points per shortest wavelength, and a rectangle that holds the group at the start and at the end of the movie.
-- **Cost.** The field points dominate: about 2 µs of CPU time per field point, frequency, panel and mode, with 6 modes per body plus one for the diffraction. Example 11 (11 766 points, 41 frequencies, 2 340 panels, 61 modes) took 34 CPU-hours.
+- **Cost.** The field points dominate: about 2 to 3 µs of CPU time per field point, frequency, panel and mode, with 6 modes per body plus one for the diffraction. Example 11 (25 223 points, 41 frequencies, 2 340 panels, 61 modes) took 115 CPU-hours; the same array with 11 766 points took 34.
+
+### Example 11
+
+The ten buoys of example 2 (waterline radius 4.51 m, draft 5.95 m, 54 m apart in two staggered rows, water depth 14.5 m) float freely, with the mass and restoring of step 3. The run has heading 0 and 41 frequencies from 1.1 to 1.7 rad/s (wavelengths 49 to 21 m, kR 0.58 to 1.33), written as periods, and 25 223 field points over x from −250 to 450 m and y from −130 to 85 m at 2.5 m, about 8.5 points per shortest wavelength. The movie used
+
+```
+python -I array_animation.py convert <run> --out frames --heading 0 --omega0 1.4 --sigma 0.1 --duration 130
+pvpython render_array.py frames --out movie
+pvpython render_array.py frames --out movie_bodies --field eta_bodies --range 1.0
+```
+
+The waves of the buoys are then strong: up to about 0.85 m (99th percentile over the surface) against the 1 m group, and they break the incident crests up behind the array. Part of that comes from resonance. The buoys' pitch resonance is at 1.40 rad/s, the centre of the group, and the heave resonance at about 1.45 rad/s. With no viscous damping, and the centre of gravity at the centre of buoyancy (low pitch stiffness), the linear motions reach 72° of pitch and 1.9 m of heave, far more than a real buoy would make. For realistic motions, centre the group away from the resonances (for example `--omega0 1.22 --sigma 0.04`, with up to about 28° of pitch per metre of wave), lower `--a0`, or give the bodies their own centre of gravity and damping in `Hydrostatic_i.in`.
+
+Converting the run makes 3 900 frames of about 3.6 MB each (14 GB); delete them once the movie is made, since `amplitudes.npz` and the run's output remake them.
 
 ### Options
 
