@@ -148,3 +148,50 @@ def test_grid_refuses_single_body_write(tmp_path):
     with pytest.raises(SystemExit) as e:
         aa.main(["grid", run_dir, "--x", "-50", "50", "--y", "-50", "50", "--spacing", "10", "--write"])
     assert "single-body" in str(e.value)
+
+
+def read_points(path):
+    vtk = pytest.importorskip("vtk")
+    r = vtk.vtkXMLPolyDataReader()
+    r.SetFileName(path)
+    r.Update()
+    out = r.GetOutput()
+    return np.array([out.GetPoint(i) for i in range(out.GetNumberOfPoints())])
+
+
+def test_surface_follows_moving_hull(tmp_path):
+    import field_grid as fg
+    run_dir = str(tmp_path / "run")
+    R, h = 4.51, 1.0
+    pts = fg.make_grid((-60, 60), (-40, 40), 5.0, [((0.0, 0.0), R, h), ((300.0, 0.0), R, h)])
+    synthetic.write_run(run_dir, nbody=2, omega=W, headings=(0.0,), points=[tuple(p) for p in pts],
+                        positions=[(0.0, 0.0, 0.0), (300.0, 0.0, 0.0)])
+    out = str(tmp_path / "out")
+    assert aa.main(["convert", run_dir, "--out", out, "--heading", "0", "--duration", "4", "--fps", "1",
+                    "--x0", "-20", "--a0", "0.4"]) == 0
+    d = np.load(os.path.join(out, "amplitudes.npz"))
+    rest = d["points"]
+    tri = d["triangles"]
+    run = hr.read_run(run_dir)
+    wl_hull = run.hulls[0][0][np.abs(run.hulls[0][0][:, 2]) < 1e-6]
+    n0 = len(run.hulls[0][0])
+    moved_any = False
+    for k in range(4):
+        surf = read_points(os.path.join(out, "surface_%04d.vtp" % k))
+        hull = read_points(os.path.join(out, "hulls_%04d.vtp" % k))[:n0]
+        moved_wl = hull[np.abs(run.hulls[0][0][:, 2]) < 1e-6]
+        # every waterline node of the surface sits (in x, y) on a moved waterline node of the hull
+        r = np.hypot(rest[:, 0], rest[:, 1])
+        on_wl = np.where(r < R + 1e-3)[0]
+        assert len(on_wl) >= len(np.unique(np.round(wl_hull[:, :2], 6), axis=0))
+        dist = np.min(np.linalg.norm(surf[on_wl, None, :2] - moved_wl[None, :, :2], axis=2), axis=1)
+        assert np.all(dist < 1e-6)
+        moved_any = moved_any or np.max(np.linalg.norm(surf[on_wl, :2] - rest[on_wl, :2], axis=1)) > 1e-3
+        # far from the bodies the points do not move, and no triangle folds over
+        far = (r > 40.0) & (np.hypot(rest[:, 0] - 300.0, rest[:, 1]) > 40.0)
+        assert np.allclose(surf[far, :2], rest[far, :2])
+        def area(p):
+            a, b, c = p[tri[:, 0], :2], p[tri[:, 1], :2], p[tri[:, 2], :2]
+            return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        assert np.all(np.sign(area(surf)) == np.sign(area(rest)))
+    assert moved_any

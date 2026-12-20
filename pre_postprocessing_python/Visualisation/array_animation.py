@@ -160,6 +160,29 @@ def default_x0(run, ih, geo, omega0, sigma):
     return min(s) - 3.0 * cg / sigma
 
 
+def follow_weights(pts, geo, n_rest, spans):
+    """For each body with a waterline: the surface points within spans[b] of its waterline and their weights, 1 on
+    the waterline falling smoothly (cosine) to 0 at the span. The first n_rest points are field points, the rest
+    waterline nodes (weight 1). Graphics only: a point keeps its computed elevation, it is only drawn where the hull
+    moved it."""
+    out = []
+    xy = pts[:, :2]
+    for b, g in enumerate(geo):
+        if not g["loops"] or g["radius"] <= 0:
+            continue
+        span = spans[b]
+        cand = np.where(np.hypot(*(xy - g["centre"]).T) < g["radius"] + span + 1e-9)[0]
+        if not len(cand):
+            continue
+        wl = np.vstack(g["loops"])
+        s = np.array([np.min(np.hypot(*(wl - xy[i]).T)) for i in cand])
+        w = np.where(s < span, 0.5 * (1.0 + np.cos(np.pi * np.minimum(s, span) / span)), 0.0)
+        w[cand >= n_rest] = np.where(s[cand >= n_rest] < 1e-6, 1.0, w[cand >= n_rest])
+        keep = w > 0
+        out.append((b, cand[keep], w[keep]))
+    return out
+
+
 def surface_at(d, t):
     return wg.synthesise(d["amps"], d["eta_hat"], d["omega"], t)
 
@@ -183,6 +206,18 @@ def cmd_convert(args):
     tri = ve.triangulate_surface(pts[:, :2], [0.999 * (h - h.mean(axis=0)) + h.mean(axis=0) for h in holes],
                                  max_edge=3.0 * max(spacing, max(g["panel"] for g in geo)))
     tri_list = tri.tolist()
+    # the surface edge follows the moving hull; the shift tapers off over max(2 R, 3 times the largest shift of the
+    # body's waterline in the movie), so that the drawn surface does not fold over
+    motions = [np.array([wg.synthesise(amps, xi[:, b, :], run.omega, t) for t in times]) for b in range(run.nbody)]
+    spans = []
+    for b, g in enumerate(geo):
+        wl3 = np.column_stack([np.vstack(g["loops"]), np.zeros(sum(len(l) for l in g["loops"]))]) if g["loops"] \
+            else np.zeros((0, 3))
+        big = max([np.max(np.linalg.norm(wg.rigid_move(wl3, run.centres[b], m)[:, :2] - wl3[:, :2], axis=1))
+                   for m in motions[b]] + [0.0]) if len(wl3) else 0.0
+        spans.append(max(2.0 * g["radius"], 3.0 * big))
+    follow = follow_weights(pts, geo, len(pts) - sum(len(h) for h in holes), spans)
+    rest3 = np.column_stack([pts[:, :2], np.zeros(len(pts))])
 
     # hulls and topsides: all bodies in one file per frame
     freeboard = [args.freeboard if args.freeboard is not None else 0.5 * g["draft"] for g in geo]
@@ -206,9 +241,13 @@ def cmd_convert(args):
     for k, t in enumerate(times):
         eta = wg.synthesise(amps, hat, run.omega, t)
         bodies = eta - wg.synthesise(amps, inc_hat, run.omega, t)
-        ve.write_vtp(os.path.join(args.out, "surface_%04d.vtp" % k), np.column_stack([pts[:, :2], eta]), tri_list,
+        motion = [motions[b][k] for b in range(run.nbody)]
+        xy = pts[:, :2].copy()
+        for b, idx, w in follow:      # the surface edge follows the moving hull, tapering off over 2 R
+            shift = wg.rigid_move(rest3[idx], run.centres[b], motion[b])[:, :2] - pts[idx, :2]
+            xy[idx] += w[:, None] * shift
+        ve.write_vtp(os.path.join(args.out, "surface_%04d.vtp" % k), np.column_stack([xy, eta]), tri_list,
                      {"eta": eta, "eta_bodies": bodies}, field_data)
-        motion = [wg.synthesise(amps, xi[:, b, :], run.omega, t) for b in range(run.nbody)]
         moved = [wg.rigid_move(n, run.centres[b], motion[b]) for b, n in enumerate(hull_nodes)]
         ve.write_vtp(os.path.join(args.out, "hulls_%04d.vtp" % k), np.vstack(moved), hull_polys, {"body": hull_body})
         moved = [wg.rigid_move(n, run.centres[b], motion[b]) for b, n in enumerate(top_nodes)]

@@ -401,7 +401,7 @@ Converting the run makes 3 900 frames of about 3.6 MB each (14 GB); delete them 
 
 - The surface is $\eta = \mathrm{Re}\sum_n a_n [\eta_D + \sum_b \sum_j \xi_{bj}\eta_{R,bj}] e^{-i\omega_n t}$, with $a_n$ the group amplitudes, $\eta_D$ the diffraction elevation (incident plus scattered), $\xi$ the motions of `Motion.4` and $\eta_R$ the radiated elevation per unit motion; with `Wave_diffrac_solution 2` the incident wave is added. Each surface file also holds `eta_bodies`, η minus the incident wave.
 - The bodies move as rigid bodies about `Reference_body_center`. The rotation angles of `Motion.4` are applied as a finite rotation about the axis they define, so the hull keeps its shape at large angles; to first order this is the linear rotation.
-- The topsides above z = 0 are drawn for the look only: the meshes are the wetted surface. The surface reaches the hull through the waterline nodes, which take the value of the nearest field point; this too is for the look only.
+- The topsides above z = 0 are drawn for the look only: the meshes are the wetted surface. The surface reaches the hull through the waterline nodes, which take the value of the nearest field point and move (in x and y) with the hull; the surface around a body follows that move, tapering off over twice the waterline radius or three times the largest move, whichever is larger. This too is for the look only: each point keeps its computed elevation.
 
 ### Limits
 
