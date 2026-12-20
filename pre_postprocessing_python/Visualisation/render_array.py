@@ -7,7 +7,8 @@ Usage (with ParaView's Python):
 
 The sea surface is coloured by the elevation eta on a diverging map symmetric about 0 (default range +-1.5 times the
 group peak amplitude, read from README.txt), or with --field eta_bodies by the waves of the bodies alone (eta minus
-the incident wave; default range +-0.3 times the peak amplitude); the surface shape is the total elevation either way; the hulls are grey and the topsides (drawn above the waterline for the look
+the incident wave; default range +-0.3 times the peak amplitude), or with --field eta2 by the second-order elevation
+(from convert --second-order; default range +-0.15 times the peak amplitude); the surface shape is the total elevation either way; the hulls are grey and the topsides (drawn above the waterline for the look
 only) light grey. The default camera is framed on the bodies, from above and behind the incoming group (--zoom moves it closer
 or further); --frames renders a few frames only, to try a view. Frames are saved as frame.####.png; when ffmpeg is on the PATH they are joined into movie.mp4 (H.264,
 yuv420p), otherwise the ffmpeg command is printed.
@@ -30,6 +31,14 @@ def peak_amplitude(convert_dir):
         return 1.0
 
 
+def has_second_order(convert_dir):
+    try:
+        with open(os.path.join(convert_dir, "README.txt")) as f:
+            return any(l.startswith("second order:") for l in f)
+    except IOError:
+        return False
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Render an array_animation.py time series")
     p.add_argument("convert_dir")
@@ -38,8 +47,9 @@ def main(argv=None):
     p.add_argument("--height", type=int, default=1080)
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--range", type=float)
-    p.add_argument("--field", choices=("eta", "eta_bodies"), default="eta",
-                   help="colour by the total elevation, or by the waves of the bodies alone (eta minus the incident wave)")
+    p.add_argument("--field", choices=("eta", "eta_bodies", "eta2"), default="eta",
+                   help="colour by the total elevation, by the waves of the bodies alone (eta minus the incident wave), "
+                        "or by the second-order elevation (convert --second-order)")
     p.add_argument("--camera", type=float, nargs=3)
     p.add_argument("--focus", type=float, nargs=3)
     p.add_argument("--zoom", type=float, default=1.15, help="camera distance factor (below 1 is closer)")
@@ -51,7 +61,10 @@ def main(argv=None):
     out = os.path.abspath(args.out or src)
     if not os.path.isdir(out):
         os.makedirs(out)
-    rng = args.range or (1.5 if args.field == "eta" else 0.3) * peak_amplitude(src)
+    rng = args.range or {"eta": 1.5, "eta_bodies": 0.3, "eta2": 0.15}[args.field] * peak_amplitude(src)
+    second = has_second_order(src)
+    if args.field == "eta2" and not second:
+        raise SystemExit("%s has no second-order elevation: run convert with --second-order" % src)
 
     view = pv.CreateView("RenderView")
     view.ViewSize = [args.width, args.height]
@@ -74,7 +87,8 @@ def main(argv=None):
     sd.Specular = 0.3
     sd.Interpolation = "Gouraud"
     bar = pv.GetScalarBar(lut, view)
-    bar.Title = "free-surface elevation (m)" if args.field == "eta" else "waves of the buoys: elevation minus incident (m)"
+    bar.Title = {"eta": "free-surface elevation (m)", "eta_bodies": "waves of the buoys: elevation minus incident (m)",
+                 "eta2": "second-order elevation (m)"}[args.field]
     bar.ComponentTitle = ""
     bar.TitleColor = bar.LabelColor = [0.1, 0.1, 0.15]
     sd.SetScalarBarVisibility(view, True)
@@ -86,7 +100,9 @@ def main(argv=None):
     pv.ColorBy(td, None)
     td.AmbientColor = td.DiffuseColor = [0.80, 0.81, 0.83]
 
-    text = pv.Text(Text="HAMS-MREL: wave group passing freely floating buoys (linear theory, true scale)")
+    text = pv.Text(Text="HAMS-MREL: wave group passing freely floating buoys (%s)" % (
+        "first + second order, second order partial near the buoys; true scale" if second else
+        "linear theory, true scale"))
     tdp = pv.Show(text, view)
     tdp.FontSize = 14
     tdp.Color = [0.1, 0.1, 0.15]

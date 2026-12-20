@@ -195,3 +195,60 @@ def test_surface_follows_moving_hull(tmp_path):
             return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
         assert np.all(np.sign(area(surf)) == np.sign(area(rest)))
     assert moved_any
+
+
+def second_order_file(tmp_path, run_dir, heading, seed=5):
+    """A made-up reduced second-order file on the field points of the run, with the symmetries of the solver's."""
+    import second_order as so
+    run = hr.read_run(run_dir)
+    n, npt = len(run.omega), len(run.field_points)
+    rng = np.random.RandomState(seed)
+    tm = 0.01 * (rng.randn(n, n, npt) + 1j * rng.randn(n, n, npt))
+    tm = 0.5 * (tm + np.conj(np.transpose(tm, (1, 0, 2))))
+    tp = 0.01 * (rng.randn(n, n, npt) + 1j * rng.randn(n, n, npt))
+    tp = 0.5 * (tp + np.transpose(tp, (1, 0, 2)))
+    path = str(tmp_path / "so.npz")
+    so.save(path, {"omega": run.omega, "ipt": np.arange(1, npt + 1), "points": run.field_points, "tm": tm, "tp": tp,
+                   "have_m": np.ones((n, n), bool), "have_p": np.ones((n, n), bool), "heading": heading})
+    return path, so.load(path)
+
+
+def test_convert_second_order(tmp_path):
+    """--second-order adds eta2 to the surface and writes it as its own field; eta_bodies stays first order."""
+    import second_order as so
+    vtk = pytest.importorskip("vtk")
+    pts = [(-100.0 + 10 * i, -60.0 + 7 * j, 0.0) for i in range(30) for j in range(20)]
+    run_dir = str(tmp_path / "run")
+    synthetic.write_run(run_dir, nbody=2, omega=W, headings=(0.0, 30.0), points=pts)
+    path, d2 = second_order_file(tmp_path, run_dir, 30.0)
+    out = str(tmp_path / "out")
+    args = ["convert", run_dir, "--heading", "30", "--duration", "2", "--fps", "5", "--omega0", "1.0", "--sigma",
+            "0.05", "--x0", "-100"]
+    assert aa.main(args + ["--out", out, "--second-order", path]) == 0
+    r = vtk.vtkXMLPolyDataReader()
+    r.SetFileName(os.path.join(out, "surface_0002.vtp"))
+    r.Update()
+    pd = r.GetOutput().GetPointData()
+    n = len(pts)
+    eta = np.array([pd.GetArray("eta").GetValue(i) for i in range(n)])
+    eta2 = np.array([pd.GetArray("eta2").GetValue(i) for i in range(n)])
+    z = np.array([r.GetOutput().GetPoint(i)[2] for i in range(n)])
+    d = np.load(os.path.join(out, "amplitudes.npz"))
+    eta1 = wg.synthesise(d["amps"], d["eta_hat"], d["omega"], 0.4)[:n]
+    want = so.second_order_at(so.coefficients(d2["tm"], d2["tp"], d2["omega"], d["amps"]), 0.4)
+    assert np.abs(want).max() > 1e-4
+    assert np.allclose(eta2, want, atol=1e-6)
+    assert np.allclose(eta, eta1 + want, atol=1e-6) and np.allclose(z, eta, atol=1e-5)
+    readme = open(os.path.join(out, "README.txt")).read()
+    assert "second order" in readme and "partial" in readme
+
+
+def test_convert_second_order_wrong_heading(tmp_path):
+    pts = [(-100.0 + 10 * i, -60.0, 0.0) for i in range(30)]
+    run_dir = str(tmp_path / "run")
+    synthetic.write_run(run_dir, nbody=2, omega=W, headings=(0.0, 30.0), points=pts)
+    path, _ = second_order_file(tmp_path, run_dir, 0.0)
+    with pytest.raises(SystemExit) as e:
+        aa.main(["convert", run_dir, "--out", str(tmp_path / "out"), "--heading", "30", "--duration", "1", "--fps",
+                 "2", "--second-order", path])
+    assert "heading" in str(e.value)

@@ -60,6 +60,20 @@ def make_grid(x_range, y_range, spacing, bodies):
     return np.column_stack([pts, np.zeros(len(pts))])
 
 
+def on_hull(points, hulls):
+    """Points the second-order field (qtf_field = 1) rejects as on a hull: closer to a panel centroid than the
+    panel's longest side (QTFField.f90; the size PNSZ of NormalProcess.f90). hulls: list of (nodes, panels), placed."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 3)
+    bad = np.zeros(len(pts), dtype=bool)
+    for nodes, panels in hulls:
+        nodes = np.asarray(nodes, dtype=float)
+        for q in panels:
+            v = nodes[q]
+            size = np.max(np.linalg.norm(v - np.roll(v, -1, axis=0), axis=1))
+            bad |= np.linalg.norm(pts - v.mean(axis=0), axis=1) < size
+    return bad
+
+
 def frequency_lines(omega, ftype, depth):
     vals = from_omega(omega, ftype, depth)
     return ["    Number_of_frequencies %16d" % len(vals), "    " + " ".join("%.10g" % v for v in vals)]

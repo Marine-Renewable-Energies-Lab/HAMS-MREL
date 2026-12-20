@@ -57,3 +57,28 @@ def test_blocks_parse_back(tmp_path):
     run = hr.read_control(str(path))
     assert np.allclose(run.omega, w, rtol=1e-9)
     assert np.allclose(run.field_points, pts, atol=1e-6)
+
+
+def test_on_hull_rule():
+    """The second-order field rejects a point closer to a hull panel centroid than the panel's longest side
+    (QTFField.f90, with PNSZ of NormalProcess.f90)."""
+    nodes = np.array([[0.0, 0.0, -1.0], [2.0, 0.0, -1.0], [2.0, 1.0, -1.0], [0.0, 1.0, -1.0]])
+    hulls = [(nodes, [[0, 1, 2, 3]])]                  # centroid (1, 0.5, -1), longest side 2
+    pts = np.array([[1.0, 0.5, 0.0], [1.0, 2.2, 0.0], [1.0, 2.3, 0.0], [5.0, 0.0, 0.0]])
+    # distances to the centroid: 1, sqrt(1.7^2 + 1) = 1.97, sqrt(1.8^2 + 1) = 2.06, 4.12
+    assert list(fg.on_hull(pts, hulls)) == [True, True, False, False]
+
+
+def test_grid_second_order_drops_points_on_hull(tmp_path):
+    import array_animation as aa
+    run_dir = str(tmp_path / "run")
+    synthetic.write_run(run_dir, nbody=2, omega=(1.0, 1.1), headings=(0.0,), points=((-100.0, 0.0, 0.0),))
+    args = ["grid", run_dir, "--x", "-30", "90", "--y", "-50", "40", "--spacing", "5", "--write"]
+    assert aa.main(args) == 0
+    run = hr.read_run(run_dir)
+    n_all = len(run.field_points)
+    assert fg.on_hull(run.field_points, run.hulls).any()
+    assert aa.main(args + ["--second-order"]) == 0
+    run = hr.read_run(run_dir)
+    assert 0 < len(run.field_points) < n_all
+    assert not fg.on_hull(run.field_points, run.hulls).any()

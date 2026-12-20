@@ -4,9 +4,10 @@ computed, with the scattered and radiated waves on the free surface.
 
 Usage:
     python -I array_animation.py grid <run_dir> --x X0 X1 --y Y0 Y1 --spacing S [--omega W0 W1 DW] [--write]
+                                      [--second-order]
     python -I array_animation.py hydrostatics <run_dir>
     python -I array_animation.py convert <run_dir> --out DIR --heading DEG [--omega0 W --sigma S --a0 A --x0 X
-                                         --duration T --fps F --freeboard Z]
+                                         --duration T --fps F --freeboard Z --second-order FILE.npz]
     python -I array_animation.py check <run_dir> --out DIR [--isol2 RUN_DIR] [--ring CX CY R [--ring-dr DR]]
     python -I array_animation.py check --synthetic --out DIR
 
@@ -23,6 +24,8 @@ convert: time series for ParaView in DIR: surface_####.vtp (z and point array et
     t = 0): eta = Re sum_n a_n [eta_D + sum_b sum_j xi_bj eta_R,bj] e^{-i w_n t}; with Wave_diffrac_solution = 2 the
     incident wave is added. One frequency gives a regular wave. A run without field points shows the incident wave only,
     labelled so. Topsides above z = 0 are drawn for the look only; the meshes are the wetted surface.
+    With --second-order (a file of second_order.py, the same run and heading) the second-order elevation eta2 is added
+    to eta and written as the point array eta2; eta_bodies stays first order (eta1 minus the incident wave).
 check: the file conventions against exact answers (PNGs in DIR, exit 1 on any failure):
     A  incident wave: PressureElevationIncidence.6p (multi-body runs), and with --isol2 the difference of the
        diffraction files of the same run with Wave_diffrac_solution 1 and 2, against e^{i k (x cos b + y sin b)};
@@ -44,6 +47,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import field_grid as fg  # noqa: E402
 import hams_run as hr  # noqa: E402
+import second_order as so  # noqa: E402
 import vtk_export as ve  # noqa: E402
 import wave_group as wg  # noqa: E402
 
@@ -77,6 +81,10 @@ def cmd_grid(args):
                          "the incident wave." % args.run_dir)
     geo = body_geometry(run)
     pts = fg.make_grid(args.x, args.y, args.spacing, [(g["centre"], g["radius"], g["panel"]) for g in geo])
+    if args.second_order:
+        bad = fg.on_hull(pts, run.hulls)
+        pts = pts[~bad]
+        print("%d points within one panel size of a hull left out for the second-order field" % bad.sum())
     omega = run.omega if args.omega is None else np.arange(args.omega[0], args.omega[1] + 0.5 * args.omega[2],
                                                            args.omega[2])
     if args.write:
@@ -137,7 +145,7 @@ def surface_amplitudes(run, ih, geo):
         pad = max(3 * lam, 50.0)
         pts = fg.make_grid((cs[:, 0].min() - pad, cs[:, 0].max() + pad), (cs[:, 1].min() - pad, cs[:, 1].max() + pad),
                            lam / 10.0, [(g["centre"], g["radius"], g["panel"]) for g in geo])
-        return pts, wg.incident(pts, run.omega, run.headings[ih], run.depth), xi, True
+        return pts, wg.incident(pts, run.omega, run.headings[ih], run.depth), xi, True, None
     hat = field["eta_d"][:, ih, :] + np.einsum("nbj,nbjp->np", xi, field["eta_r"])
     if run.isol == 2:
         hat = hat + wg.incident(pts, run.omega, run.headings[ih], run.depth)
@@ -145,11 +153,13 @@ def surface_amplitudes(run, ih, geo):
     # value of the nearest field point (graphics only; field points on the hull itself are not computed).
     wl = np.vstack([np.column_stack([loop, np.zeros(len(loop))]) for g in geo for loop in g["loops"]] or
                    [np.zeros((0, 3))])
+    src = np.arange(len(pts))
     if len(wl):
         near = np.argmin(np.linalg.norm(wl[:, None, :2] - pts[None, :, :2], axis=2), axis=1)
         pts = np.vstack([pts, wl])
         hat = np.hstack([hat, hat[:, near]])
-    return pts, hat, xi, False
+        src = np.concatenate([src, near])
+    return pts, hat, xi, False, src
 
 
 def default_x0(run, ih, geo, omega0, sigma):
@@ -183,6 +193,28 @@ def follow_weights(pts, geo, n_rest, spans):
     return out
 
 
+def second_order_columns(path, run, ih, src):
+    """The reduced second-order file, checked against the run, with cols: the column of the file behind each surface
+    point (waterline nodes take the column of their nearest field point, as their first-order value)."""
+    d = so.load(path)
+    if abs(d["heading"] - run.headings[ih]) > 1e-6:
+        raise SystemExit("%s is for heading %g, the movie for heading %g" % (path, d["heading"], run.headings[ih]))
+    if len(d["omega"]) != len(run.omega) or np.max(np.abs(d["omega"] - run.omega)) > 1e-6 * run.omega.max():
+        raise SystemExit("%s has other frequencies than the run" % path)
+    if src is None:
+        raise SystemExit("the run has no field points: no second-order surface")
+    surface_ipt = np.where(np.abs(run.field_points[:, 2]) < 1e-6)[0] + 1
+    col = {v: c for c, v in enumerate(d["ipt"])}
+    missing = [int(v) for v in surface_ipt[src] if v not in col]
+    if missing:
+        raise SystemExit("%s has no rows for %d field points of the surface (the first is point %d); the second-order "
+                         "run must have the same field points" % (path, len(set(missing)), missing[0]))
+    d["cols"] = np.array([col[v] for v in surface_ipt[src]])
+    d["content"] = "%d of %d difference and %d of %d sum pairs" % (d["have_m"].sum(), d["have_m"].size,
+                                                                    d["have_p"].sum(), d["have_p"].size)
+    return d
+
+
 def surface_at(d, t):
     return wg.synthesise(d["amps"], d["eta_hat"], d["omega"], t)
 
@@ -191,12 +223,15 @@ def cmd_convert(args):
     run = hr.read_run(args.run_dir)
     ih = heading_index(run, args.heading)
     geo = body_geometry(run)
-    pts, hat, xi, incident_only = surface_amplitudes(run, ih, geo)
+    pts, hat, xi, incident_only, src = surface_amplitudes(run, ih, geo)
     x0 = default_x0(run, ih, geo, args.omega0, args.sigma) if args.x0 is None else args.x0
     amps = wg.group_amplitudes(run.omega, args.omega0, args.sigma, args.a0, x0, run.headings[ih], run.depth)
     times = np.arange(int(round(args.duration * args.fps))) / float(args.fps)
     if len(run.omega) > 1:
         wg.assert_no_repeat(run.omega, args.duration)
+    second = second_order_columns(args.second_order, run, ih, src) if args.second_order else None
+    if second is not None:
+        coef = so.coefficients(second["tm"], second["tp"], second["omega"], amps, tol=1e-6)
     os.makedirs(args.out, exist_ok=True)
 
     # free surface: one triangulation, holes at the waterlines
@@ -241,13 +276,18 @@ def cmd_convert(args):
     for k, t in enumerate(times):
         eta = wg.synthesise(amps, hat, run.omega, t)
         bodies = eta - wg.synthesise(amps, inc_hat, run.omega, t)
+        arrays = {"eta": eta, "eta_bodies": bodies}
+        if second is not None:
+            eta2 = so.second_order_at(coef, t)[second["cols"]]
+            eta = eta + eta2
+            arrays = {"eta": eta, "eta_bodies": bodies, "eta2": eta2}
         motion = [motions[b][k] for b in range(run.nbody)]
         xy = pts[:, :2].copy()
         for b, idx, w in follow:      # the surface edge follows the moving hull, tapering off over 2 R
             shift = wg.rigid_move(rest3[idx], run.centres[b], motion[b])[:, :2] - pts[idx, :2]
             xy[idx] += w[:, None] * shift
         ve.write_vtp(os.path.join(args.out, "surface_%04d.vtp" % k), np.column_stack([xy, eta]), tri_list,
-                     {"eta": eta, "eta_bodies": bodies}, field_data)
+                     arrays, field_data)
         moved = [wg.rigid_move(n, run.centres[b], motion[b]) for b, n in enumerate(hull_nodes)]
         ve.write_vtp(os.path.join(args.out, "hulls_%04d.vtp" % k), np.vstack(moved), hull_polys, {"body": hull_body})
         moved = [wg.rigid_move(n, run.centres[b], motion[b]) for b, n in enumerate(top_nodes)]
@@ -266,6 +306,11 @@ def cmd_convert(args):
         f.write("%d frames, %g fps, %g s; true scale\n" % (len(times), args.fps, args.duration))
         f.write("surface: %s\n" % (LABEL_INCIDENT + " (the run has no field points)" if incident_only else
                                    "incident + scattered + radiated waves at the run's field points"))
+        if second is not None:
+            f.write("second order: eta2 from %s (%s), added to eta; partial: the quadratic part, the second-order "
+                    "incident wave and the body-forced second-order potential where the run solved it, without the "
+                    "free-surface-forced part, so it is incomplete near the bodies\n" % (
+                        os.path.abspath(args.second_order), second["content"]))
         f.write("topsides (above z = 0) are drawn for the look only; the hull meshes are the wetted surface\n")
     print("%s: %d frames of the surface (%d points), %d bodies" % (args.out, len(times), len(pts), run.nbody))
     return 0
@@ -467,6 +512,8 @@ def parser():
     g.add_argument("--spacing", type=float, required=True)
     g.add_argument("--omega", type=float, nargs=3, metavar=("W0", "W1", "DW"))
     g.add_argument("--write", action="store_true")
+    g.add_argument("--second-order", action="store_true",
+                   help="leave out the points the second-order field (qtf_field = 1) rejects as on a hull")
     h = sub.add_parser("hydrostatics")
     h.add_argument("run_dir")
     c = sub.add_parser("convert")
@@ -480,6 +527,7 @@ def parser():
     c.add_argument("--duration", type=float, default=60.0)
     c.add_argument("--fps", type=float, default=30.0)
     c.add_argument("--freeboard", type=float)
+    c.add_argument("--second-order", help="reduced QTF_Field.txt of second_order.py: adds the second-order elevation")
     k = sub.add_parser("check")
     k.add_argument("run_dir", nargs="?")
     k.add_argument("--out", required=True)
