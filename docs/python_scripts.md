@@ -327,7 +327,7 @@ python -I qtf_field_plots.py check
 
 ## Animations in ParaView
 
-The scripts in `Visualisation/` make a movie of a first-order run: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale. A multi-body run gives the full surface; a single-body run gives the moving body in the incident wave only (see [Limits](#limits)). `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this (see [Example 11](#example-11)).
+The scripts in `Visualisation/` make a movie of a first-order run: a wave group comes in, the bodies move as HAMS-MREL computed, and the waves they scatter and radiate spread over the free surface. Everything is linear and true scale, unless the second-order surface is added (see [Second-order surface](#second-order-surface)). A multi-body run gives the full surface; a single-body run gives the moving body in the incident wave only (see [Limits](#limits)). `array_animation.py` turns the run into a time series for [ParaView](https://www.paraview.org), and `render_array.py` renders it to PNG frames and an MP4 movie. Example 11 (`example11_multi_bodies_wave_group_animation`) has the inputs of a ten-buoy array set up for this (see [Example 11](#example-11)).
 
 The scripts need `numpy`, `scipy` and `matplotlib`. Rendering needs ParaView's `pvpython`, and `ffmpeg` for the MP4; `get_tools.py` downloads both (step 6).
 
@@ -391,11 +391,62 @@ The waves of the buoys are then strong: up to about 0.85 m (99th percentile over
 
 Converting the run makes 3 900 frames of about 3.6 MB each (14 GB); delete them once the movie is made, since `amplitudes.npz` and the run's output remake them.
 
+### Second-order surface
+
+The movie can add the second-order free-surface elevation η⁽²⁾ of the group to the linear surface: the set-down under the group, the sharper crests, and the second-order waves around the bodies. The bodies still move at first order. The steps:
+
+1. **Grid.** Write the field points with `grid ... --write --second-order`. The second-order field stops the run at a point closer to a hull panel's centroid than the panel's longest side (see [the point rules](input_files.md#partial-second-order-field-at-the-field-points)); `--second-order` leaves those points out, which are mostly the inner ring around each body.
+2. **Run** with a `SecondOrder.in` next to `ControlFile.in`:
+   ```
+   mean_drift     = 1
+   drift_methods  = near
+   qtf            = 3
+   qtf_terms      = body
+   qtf_direct     = 1
+   qtf_field      = 1
+   write_terms    = 0
+   ```
+   The run then writes `QTF_Field.txt` and `QTF_FieldPartial.txt`, with one row per field point, frequency pair (difference and sum) and heading. For N frequencies and P points that is 2 N² P rows in each file, about 220 bytes a row in `QTF_Field.txt` and 190 in `QTF_FieldPartial.txt`; example 11 (N = 41, P = 24 903) gives 84 million rows, about 19 and 16 GB.
+3. **Reduce** `QTF_Field.txt` where the run is, and copy only the result:
+   ```
+   python -I second_order.py <run> --heading 0 --out second_order.npz
+   ```
+   It keeps the elevation rows of the heading, adds the direct part to the partial value (Re + Re_dir, Im + Im_dir), divides by `Reference_body_length` and saves the transfer functions T⁻ and T⁺ as single precision: 16 N² P bytes (0.7 GB for example 11).
+4. **Convert** with `--second-order second_order.npz`, which adds η⁽²⁾ to `eta` and writes it as the point array `eta2`; `eta_bodies` stays first order (η⁽¹⁾ minus the incident wave). `README.txt` says what the second-order part holds.
+5. **Render** with `--field eta2` to colour by η⁽²⁾ (default range ±0.15 a0); the surface keeps its total shape, and the title says that the second order is partial near the bodies.
+
+η⁽²⁾ is the sum over the frequency pairs, with the amplitudes a_n of the group:
+
+$$\eta^{(2)}(t) = \mathrm{Re}\sum_i\sum_j \left[T^-_{ij}\, a_i^* a_j\, e^{i(\omega_i-\omega_j)t} + T^+_{ij}\, a_i^* a_j^*\, e^{i(\omega_i+\omega_j)t}\right].$$
+
+The conjugates come from the time factor: `QTF_Field.txt` is written in $e^{+i\omega t}$ ([Output Files](output_files.md#wamit-format)), the movie in $e^{-i\omega t}$. The pairs are summed once per point onto their distinct frequencies $\omega_i \pm \omega_j$, so a frame costs one sum over those.
+
+**What η⁽²⁾ holds.** The quadratic part (products of the total first-order field), the second-order incident wave, and the second-order potential forced by the hulls, where the run solved it. It does not hold the part of the second-order diffracted wave forced on the free surface, which the field points do not get ([Partial second-order field](input_files.md#partial-second-order-field-at-the-field-points)). That part comes from the bodies and falls off with distance from them, so η⁽²⁾ is right away from the bodies and incomplete near them. Further:
+
+- **Sum frequencies above the irregular frequency.** The run leaves the direct part out of the sum pairs at or above the estimate of the lowest irregular frequency of the hulls, and the log says so. For hulls without a lid (`If_remove_irr_freq = 0`) that can be every sum pair, as in example 11 (2.29 rad/s against sums from 2.2 to 3.4 rad/s). The sum part of η⁽²⁾ is then the quadratic part and the second-order incident wave only.
+- **Short waves.** The second-order waves the bodies send out at the sum frequency have the wavelength of the frequency ω_i + ω_j, about a quarter of the first-order wavelength in deep water. A grid made for the first-order waves resolves them poorly.
+- **Resonance.** η⁽²⁾ is a correction to the linear surface and is quadratic in the first-order motions. Where these are large, as at a resonance without damping, η⁽²⁾ can be as large as the wave itself next to the body, and the expansion does not hold there.
+
+**Check.** The second-order incident part (columns Re_inc, Im_inc) can be compared with the exact value away from the bodies: for one frequency with itself at the sum frequency it is $(c - c_q)\, e^{-2ikx}$ in the file's time factor, with $c = k\cosh kh\,(2 + \cosh 2kh)/(4\sinh^3 kh)$ the second harmonic of a Stokes wave (Dean and Dalrymple 1991) and $c_q = k(\tfrac34\tanh kh - \tfrac14/\tanh kh)$ the part of it that comes from the quadratic terms of the incident wave. The quadratic part of the file cannot be compared in the same way, as it also holds the waves reflected by the bodies.
+
+**Example 11.** The second-order run of example 11 used the settings above with `grid --second-order`, which left out 320 of the 25 223 field points. It took 3.3 hours on 48 cores, against 2.3 hours for the first-order run alone; the second order and the writing of the two files add about an hour. `QTF_Field.txt` and `QTF_FieldPartial.txt` came to 18.5 and 15.7 GB, and `second_order.py` reduced the first to 0.67 GB in 7 minutes on the cluster. The two movies used
+
+```
+python -I array_animation.py convert <run> --out frames --heading 0 --omega0 1.4 --sigma 0.1 --duration 130 --second-order second_order.npz
+python -I array_animation.py convert <run> --out frames --heading 0 --omega0 1.22 --sigma 0.04 --x0 -220.5 --duration 158 --fps 24 --second-order second_order.npz
+pvpython render_array.py frames --out movie
+pvpython render_array.py frames --out movie_eta2 --field eta2 --range 0.15
+```
+
+The second one starts the group two envelope widths upstream instead of three, to keep the frames to 15 GB. For the 1 m group, η⁽²⁾ is 0.1 to 0.14 m at the crests on the first row of buoys, and its mean over the movie is a set-down of 2 to 12 mm. The deepest dip, about 0.14 m, is just in front of the first buoy for the group at the pitch resonance, where η⁽²⁾ is also incomplete and the motions are not realistic (see [Example 11](#example-11)).
+
 ### Options
 
-`convert`: `--heading` (one of the run's headings), `--omega0`, `--sigma` (rad/s), `--a0` (m), `--x0` (m along the heading), `--duration` (s), `--fps`, `--freeboard` (height of the drawn topsides, default half the draft).
+`convert`: `--heading` (one of the run's headings), `--omega0`, `--sigma` (rad/s), `--a0` (m), `--x0` (m along the heading), `--duration` (s), `--fps`, `--freeboard` (height of the drawn topsides, default half the draft), `--second-order FILE` (the second-order surface, see above).
 
-`render_array.py`: `--field eta` (the total elevation, the default) or `--field eta_bodies` (the waves of the bodies alone: elevation minus the incident wave; the surface keeps its total shape), `--range R` (colour range ±R; default ±1.5 a0, or ±0.3 a0 for `eta_bodies`), `--zoom F` (camera distance; below 1 is closer), `--camera X Y Z` and `--focus X Y Z` (a camera of your own), `--frames FIRST LAST`, `--width`, `--height`, `--fps`.
+`grid`: `--second-order` leaves out the points the second-order field rejects as on a hull.
+
+`render_array.py`: `--field eta` (the total elevation, the default), `--field eta_bodies` (the waves of the bodies alone: elevation minus the incident wave; the surface keeps its total shape) or `--field eta2` (the second-order elevation), `--range R` (colour range ±R; default ±1.5 a0, ±0.3 a0 for `eta_bodies`, ±0.15 a0 for `eta2`), `--zoom F` (camera distance; below 1 is closer), `--camera X Y Z` and `--focus X Y Z` (a camera of your own), `--frames FIRST LAST`, `--width`, `--height`, `--fps`.
 
 ### What is drawn
 
@@ -408,7 +459,7 @@ Converting the run makes 3 900 frames of about 3.6 MB each (14 GB); delete them 
 - A single-body run writes no radiated elevation for field points on z = 0 (`OutputPressureElevation_Radiation` in [PressureElevation.f90](../src/PressureElevation.f90) writes only the pressure points), so `convert` stops on a single-body run with elevation points rather than draw a surface without the radiated waves, and `grid --write` will not write them. Multi-body runs write it.
 - A run without field points (for example one with dipole or free-surface panels, which cannot write them) gives moving hulls and the incident wave only, marked `incident wave only` in the files and in `README.txt`.
 - Generalized modes are not drawn: the tools stop.
-- The movie is linear theory: no second-order waves, no breaking, small motions.
+- Without `--second-order` the movie is linear theory: no second-order waves. With it, the second-order surface is partial near the bodies (see [Second-order surface](#second-order-surface)), and the bodies still move at first order (no slow drift). There is no breaking either way.
 
 ### Checks
 
